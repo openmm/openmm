@@ -1,0 +1,519 @@
+#ifndef OPENMM_CUDACONTEXT_H_
+#define OPENMM_CUDACONTEXT_H_
+
+/* -------------------------------------------------------------------------- *
+ *                                   OpenMM                                   *
+ * -------------------------------------------------------------------------- *
+ * This is part of the OpenMM molecular simulation toolkit.                   *
+ * See https://openmm.org/development.                                        *
+ *                                                                            *
+ * Portions copyright (c) 2009-2026 Stanford University and the Authors.      *
+ * Authors: Peter Eastman                                                     *
+ * Contributors:                                                              *
+ *                                                                            *
+ * This program is free software: you can redistribute it and/or modify       *
+ * it under the terms of the GNU Lesser General Public License as published   *
+ * by the Free Software Foundation, either version 3 of the License, or       *
+ * (at your option) any later version.                                        *
+ *                                                                            *
+ * This program is distributed in the hope that it will be useful,            *
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of             *
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the              *
+ * GNU Lesser General Public License for more details.                        *
+ *                                                                            *
+ * You should have received a copy of the GNU Lesser General Public License   *
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.      *
+ * -------------------------------------------------------------------------- */
+
+#include <map>
+#include <string>
+#include <utility>
+#define __CL_ENABLE_EXCEPTIONS
+#ifdef _MSC_VER
+    // Prevent Windows from defining macros that interfere with other code.
+    #define NOMINMAX
+#endif
+#include <cuda.h>
+#include <builtin_types.h>
+#include <vector_functions.h>
+#include "openmm/common/windowsExportCommon.h"
+#include "CudaArray.h"
+#include "CudaBondedUtilities.h"
+#include "CudaExpressionUtilities.h"
+#include "CudaIntegrationUtilities.h"
+#include "CudaNonbondedUtilities.h"
+#include "CudaPlatform.h"
+#include "CudaQueue.h"
+#include "openmm/OpenMMException.h"
+#include "openmm/common/ComputeContext.h"
+#include "openmm/Kernel.h"
+
+typedef unsigned int tileflags;
+
+namespace OpenMM {
+
+/**
+ * This class contains the information associated with a Context by the CUDA Platform.  Each CudaContext is
+ * specific to a particular device, and manages data structures and kernels for that device.  When running a simulation
+ * in parallel on multiple devices, there is a separate CudaContext for each one.  The list of all contexts is
+ * stored in the CudaPlatform::PlatformData.
+ * <p>
+ * In addition, a worker thread is created for each CudaContext.  This is used for parallel computations, so that
+ * blocking calls to one device will not block other devices.  When only a single device is being used, the worker
+ * thread is not used and calculations are performed on the main application thread.
+ */
+
+class OPENMM_EXPORT_COMMON CudaContext : public ComputeContext {
+public:
+    class WorkTask;
+    class WorkThread;
+    class ReorderListener;
+    class ForcePreComputation;
+    class ForcePostComputation;
+    static const int ThreadBlockSize;
+    static const int TileSize;
+    CudaContext(const System& system, int deviceIndex, bool useBlockingSync, const std::string& precision,
+            const std::string& tempDir, CudaPlatform::PlatformData& platformData, CudaContext* originalContext);
+    ~CudaContext();
+    /**
+     * This is called to initialize internal data structures after all Forces in the system
+     * have been initialized.
+     */
+    void initialize();
+    /**
+     * Get the CUcontext associated with this object.
+     */
+    CUcontext getContext() {
+        return context;
+    }
+    /**
+     * Get whether the CUcontext associated with this object is currently a valid contex.
+     */
+    bool getContextIsValid() const {
+        return contextIsValid;
+    }
+    /**
+     * Set the CUcontext associated with this object to be the current context.  If the context is not
+     * valid, this returns without doing anything.
+     */
+    void setAsCurrent();
+    /**
+     * Push the CUcontext associated with this object to be the current context.  If the context is not
+     * valid, this returns without doing anything.
+     */
+    void pushAsCurrent();
+    /**
+     * Pop the CUcontext associated with this object off the stack of contexts.  If the context is not
+     * valid, this returns without doing anything.
+     */
+    void popAsCurrent();
+    /**
+     * Get the CUdevice associated with this object.
+     */
+    CUdevice getDevice() {
+        return device;
+    }
+    /**
+     * Get the compute capability of the device associated with this object.
+     */
+    double getComputeCapability() const {
+        return computeCapability;
+    }
+    /**
+     * Get the index of the CUdevice associated with this object.
+     */
+    int getDeviceIndex() const {
+        return deviceIndex;
+    }
+    /**
+     * Get the PlatformData object this context is part of.
+     */
+    CudaPlatform::PlatformData& getPlatformData() {
+        return platformData;
+    }
+    /**
+     * Get the number of contexts being used for the current simulation.
+     * This is relevant when a simulation is parallelized across multiple devices.  In that case,
+     * one CudaContext is created for each device.
+     */
+    int getNumContexts() const {
+        return platformData.contexts.size();
+    }
+    /**
+     * Get the index of this context in the list stored in the PlatformData.
+     */
+    int getContextIndex() const {
+        return contextIndex;
+    }
+    /**
+     * Get a list of all contexts being used for the current simulation.
+     * This is relevant when a simulation is parallelized across multiple devices.  In that case,
+     * one ComputeContext is created for each device.
+     */
+    std::vector<ComputeContext*> getAllContexts();
+    /**
+     * Get the ContextImpl is ComputeContext is associated with.
+     */
+    ContextImpl* getContextImpl() {
+        return platformData.context;
+    }
+    /**
+     * Get a workspace used for accumulating energy when a simulation is parallelized across
+     * multiple devices.
+     */
+    double& getEnergyWorkspace();
+    /**
+     * Create a new ComputeQueue for use with this context.
+     */
+    ComputeQueue createQueue();
+    /**
+     * Get the stream currently being used for execution.
+     */
+    CUstream getCurrentStream();
+    /**
+     * Construct an uninitialized array of the appropriate class for this platform.  The returned
+     * value should be created on the heap with the "new" operator.
+     */
+    CudaArray* createArray();
+    /**
+     * Construct a ComputeEvent object of the appropriate class for this platform.
+     */
+    ComputeEvent createEvent();
+    /**
+     * Construct a ComputeSort object of the appropriate class for this platform.
+     * 
+     * @param trait      a SortTrait defining the type of data to sort.  It should have been allocated
+     *                   on the heap with the "new" operator.  This object takes over ownership of it,
+     *                   and deletes it when the ComputeSort is deleted.
+     * @param length     the length of the arrays this object will be used to sort
+     * @param uniform    whether the input data is expected to follow a uniform or nonuniform
+     *                   distribution.  This argument is used only as a hint.  It allows parts
+     *                   of the algorithm to be tuned for faster performance on the expected
+     *                   distribution.
+     */
+    ComputeSort createSort(ComputeSortImpl::SortTrait* trait, unsigned int length, bool uniform=true);
+    /**
+     * Compile source code to create a ComputeProgram.
+     *
+     * @param source             the source code of the program
+     * @param defines            a set of preprocessor definitions (name, value) to define when compiling the program
+     */
+    ComputeProgram compileProgram(const std::string source, const std::map<std::string, std::string>& defines=std::map<std::string, std::string>());
+    /**
+     * Convert an array to an CudaArray.  If the argument is already an CudaArray, this simply casts it.
+     * If the argument is a ComputeArray that wraps a CudaArray, this returns the wrapped array.  For any
+     * other argument, this throws an exception.
+     */
+    CudaArray& unwrap(ArrayInterface& array) const;
+    /**
+     * Get the array which contains the force on each atom (represented as three long longs in 64 bit fixed point).
+     */
+    ArrayInterface& getForce() {
+        return longForceBuffer;
+    }
+    /**
+     * The CUDA platform does not use floating point force buffers, so this throws an exception.
+     */
+    ArrayInterface& getFloatForceBuffer() {
+        throw OpenMMException("CUDA platform does not use floating point force buffers");
+    }
+    /**
+     * All CUDA devices support 64 bit atomics, so this throws an exception.
+     */
+    ArrayInterface& getForceBuffers() {
+        throw OpenMMException("CUDA platform does not use floating point force buffers");
+    }
+    /**
+     * Get the array which contains the buffer in which energy is computed.
+     */
+    CudaArray& getEnergyBuffer() {
+        return energyBuffer;
+    }
+    /**
+     * Get a pointer to a block of pinned memory that can be used for efficient transfers between host and device.
+     * This is guaranteed to be at least as large as any of the arrays returned by methods of this class.
+     */
+    void* getPinnedBuffer() {
+        return pinnedBuffer;
+    }
+    /**
+     * Get a shared ThreadPool that code can use to parallelize operations.
+     * 
+     * Because this object is freely available to all code, care is needed to avoid conflicts.  Only use it
+     * from the main thread, and make sure all operations are complete before you invoke any other code that
+     * might make use of it
+     */
+    ThreadPool& getThreadPool() {
+        return getPlatformData().threads;
+    }
+    /**
+     * Create a CUDA module from source code.
+     *
+     * @param source             the source code of the module
+     * @param optimizationFlags  the optimization flags to pass to the CUDA compiler.  If this is
+     *                           omitted, a default set of options will be used
+     */
+    CUmodule createModule(const std::string source, const char* optimizationFlags = NULL);
+    /**
+     * Create a CUDA module from source code.
+     *
+     * @param source             the source code of the module
+     * @param defines            a set of preprocessor definitions (name, value) to define when compiling the program
+     * @param optimizationFlags  the optimization flags to pass to the CUDA compiler.  If this is
+     *                           omitted, a default set of options will be used
+     */
+    CUmodule createModule(const std::string source, const std::map<std::string, std::string>& defines, const char* optimizationFlags = NULL);
+    /**
+     * Get a kernel from a CUDA module.
+     *
+     * @param module    the module to get the kernel from
+     * @param name      the name of the kernel to get
+     */
+    CUfunction getKernel(CUmodule& module, const std::string& name);
+    /**
+     * Execute a kernel.
+     *
+     * @param kernel       the kernel to execute
+     * @param arguments    an array of pointers to the kernel arguments
+     * @param threads      the maximum number of threads that should be used
+     * @param blockSize    the size of each thread block to use
+     * @param sharedSize   the amount of dynamic shared memory to allocated for the kernel, in bytes
+     */
+    void executeKernel(CUfunction kernel, void** arguments, int workUnits, int blockSize = -1, unsigned int sharedSize = 0);
+    /**
+     * Compute the largest thread block size that can be used for a kernel that requires a particular amount of
+     * shared memory per thread.
+     * 
+     * @param memory        the number of bytes of shared memory per thread
+     */
+    int computeThreadBlockSize(double memory) const;
+    /**
+     * Sum the buffer containing energy.
+     */
+    double reduceEnergy();
+    /**
+     * Get the maximum number of threads in a thread block supported by this device.
+     */
+    int getMaxThreadBlockSize() const {
+        return 1024;
+    }
+    /**
+     * Get whether the device being used is a CPU.  In some cases, different algorithms
+     * may be more efficient on CPUs and GPUs.
+     */
+    bool getIsCPU() const {
+        return false;
+    }
+    /**
+     * Get the SIMD width of the device being used.
+     */
+    int getSIMDWidth() const {
+        return 32;
+    }
+    /**
+     * Get whether the device being used supports 64 bit atomic operations on global memory.
+     */
+    bool getSupports64BitGlobalAtomics() const {
+        return true;
+    }
+    /**
+     * Get whether the device being used supports double precision math.
+     */
+    bool getSupportsDoublePrecision() const {
+        return true;
+    }
+    /**
+     * Convert a CUDA result code to the corresponding string description.
+     */
+    static std::string getErrorString(CUresult result);
+    /**
+     * Get the vectors defining the periodic box.
+     */
+    void getPeriodicBoxVectors(Vec3& a, Vec3& b, Vec3& c) const {
+        a = Vec3(periodicBoxVecX.x, periodicBoxVecX.y, periodicBoxVecX.z);
+        b = Vec3(periodicBoxVecY.x, periodicBoxVecY.y, periodicBoxVecY.z);
+        c = Vec3(periodicBoxVecZ.x, periodicBoxVecZ.y, periodicBoxVecZ.z);
+    }
+    /**
+     * Set the vectors defining the periodic box.
+     */
+    void setPeriodicBoxVectors(const Vec3& a, const Vec3& b, const Vec3& c) {
+        periodicBoxVecX = make_double4(a[0], a[1], a[2], 0.0);
+        periodicBoxVecY = make_double4(b[0], b[1], b[2], 0.0);
+        periodicBoxVecZ = make_double4(c[0], c[1], c[2], 0.0);
+        periodicBoxVecXFloat = make_float4((float) a[0], (float) a[1], (float) a[2], 0.0f);
+        periodicBoxVecYFloat = make_float4((float) b[0], (float) b[1], (float) b[2], 0.0f);
+        periodicBoxVecZFloat = make_float4((float) c[0], (float) c[1], (float) c[2], 0.0f);
+        periodicBoxSize = make_double4(a[0], b[1], c[2], 0.0);
+        invPeriodicBoxSize = make_double4(1.0/a[0], 1.0/b[1], 1.0/c[2], 0.0);
+        periodicBoxSizeFloat = make_float4((float) a[0], (float) b[1], (float) c[2], 0.0f);
+        invPeriodicBoxSizeFloat = make_float4(1.0f/(float) a[0], 1.0f/(float) b[1], 1.0f/(float) c[2], 0.0f);
+    }
+    /**
+     * Get the size of the periodic box.
+     */
+    double4 getPeriodicBoxSize() const {
+        return periodicBoxSize;
+    }
+    /**
+     * Get the inverse of the size of the periodic box.
+     */
+    double4 getInvPeriodicBoxSize() const {
+        return invPeriodicBoxSize;
+    }
+    /**
+     * Get a pointer to the size of the periodic box, represented as either a float4 or double4 depending on
+     * this context's precision.  This value is suitable for passing to kernels as an argument.
+     */
+    void* getPeriodicBoxSizePointer() {
+        return (useDoublePrecision ? reinterpret_cast<void*>(&periodicBoxSize) : reinterpret_cast<void*>(&periodicBoxSizeFloat));
+    }
+    /**
+     * Get a pointer to the inverse of the size of the periodic box, represented as either a float4 or double4 depending on
+     * this context's precision.  This value is suitable for passing to kernels as an argument.
+     */
+    void* getInvPeriodicBoxSizePointer() {
+        return (useDoublePrecision ? reinterpret_cast<void*>(&invPeriodicBoxSize) : reinterpret_cast<void*>(&invPeriodicBoxSizeFloat));
+    }
+    /**
+     * Get a pointer to the first periodic box vector, represented as either a float4 or double4 depending on
+     * this context's precision.  This value is suitable for passing to kernels as an argument.
+     */
+    void* getPeriodicBoxVecXPointer() {
+        return (useDoublePrecision ? reinterpret_cast<void*>(&periodicBoxVecX) : reinterpret_cast<void*>(&periodicBoxVecXFloat));
+    }
+    /**
+     * Get a pointer to the second periodic box vector, represented as either a float4 or double4 depending on
+     * this context's precision.  This value is suitable for passing to kernels as an argument.
+     */
+    void* getPeriodicBoxVecYPointer() {
+        return (useDoublePrecision ? reinterpret_cast<void*>(&periodicBoxVecY) : reinterpret_cast<void*>(&periodicBoxVecYFloat));
+    }
+    /**
+     * Get a pointer to the third periodic box vector, represented as either a float4 or double4 depending on
+     * this context's precision.  This value is suitable for passing to kernels as an argument.
+     */
+    void* getPeriodicBoxVecZPointer() {
+        return (useDoublePrecision ? reinterpret_cast<void*>(&periodicBoxVecZ) : reinterpret_cast<void*>(&periodicBoxVecZFloat));
+    }
+    /**
+     * Get the CudaIntegrationUtilities for this context.
+     */
+    CudaIntegrationUtilities& getIntegrationUtilities() {
+        return *integration;
+    }
+    /**
+     * Get the CudaExpressionUtilities for this context.
+     */
+    CudaExpressionUtilities& getExpressionUtilities() {
+        return *expression;
+    }
+    /**
+     * Get the CudaBondedUtilities for this context.
+     */
+    CudaBondedUtilities& getBondedUtilities() {
+        return *bonded;
+    }
+    /**
+     * Get the CudaNonbondedUtilities for this context.
+     */
+    CudaNonbondedUtilities& getNonbondedUtilities() {
+        return *nonbonded;
+    }
+    /**
+     * Create a new NonbondedUtilities for use with this context.  This should be called
+     * only in unusual situations, when a Force needs its own NonbondedUtilities object
+     * separate from the standard one.  The caller is responsible for deleting the object
+     * when it is no longer needed.
+     */
+    CudaNonbondedUtilities* createNonbondedUtilities() {
+        return new CudaNonbondedUtilities(*this);
+    }
+    /**
+     * Create an object for performing 3D FFTs.  The caller is responsible for deleting
+     * the object when it is no longer needed.
+     *
+     * @param xsize   the first dimension of the data sets on which FFTs will be performed
+     * @param ysize   the second dimension of the data sets on which FFTs will be performed
+     * @param zsize   the third dimension of the data sets on which FFTs will be performed
+     * @param realToComplex  if true, a real-to-complex transform will be done.  Otherwise, it is complex-to-complex.
+     */
+    FFT3D createFFT(int xsize, int ysize, int zsize, bool realToComplex=false);
+    /**
+     * This should be called by the Integrator from its own initialize() method.
+     * It ensures all contexts are fully initialized.
+     */
+    void initializeContexts();
+    /**
+     * Wait until all work that has been queued (kernel executions, asynchronous data transfers, etc.)
+     * has been submitted to the device.  This does not mean it has necessarily been completed.
+     * Calling this periodically may improve the responsiveness of the computer's GUI, but at the
+     * expense of reduced simulation performance.
+     */
+    void flushQueue();
+    /**
+     * Get the flags that should be used when creating CUevent objects.
+     */
+    unsigned int getEventFlags();
+    /**
+     * Ensure that CUDA has been initialized.  This usually does not need to be called directly, because
+     * it is called automatically when a CudaContext is created.  You can call it if you want to be sure
+     * CUDA has been initialized without creating a CudaContext.
+     */
+    static void ensureCudaInitialized();
+private:
+    /**
+     * Compute a sorted list of device indices in decreasing order of desirability
+     */
+    std::vector<int> getDevicePrecedence();
+    static bool hasInitializedCuda;
+    double computeCapability;
+    CudaPlatform::PlatformData& platformData;
+    int deviceIndex;
+    int contextIndex;
+    int gpuArchitecture;
+    bool useBlockingSync, contextIsValid;
+    bool isLinkedContext;
+    std::string tempDir, cacheDir;
+    float4 periodicBoxVecXFloat, periodicBoxVecYFloat, periodicBoxVecZFloat, periodicBoxSizeFloat, invPeriodicBoxSizeFloat;
+    double4 periodicBoxVecX, periodicBoxVecY, periodicBoxVecZ, periodicBoxSize, invPeriodicBoxSize;
+    std::string defaultOptimizationOptions;
+    std::map<std::string, std::string> compilationDefines;
+    CUcontext context;
+    CUdevice device;
+    void* pinnedBuffer;
+    CudaArray energyBuffer;
+    CudaIntegrationUtilities* integration;
+    CudaExpressionUtilities* expression;
+    CudaBondedUtilities* bonded;
+    CudaNonbondedUtilities* nonbonded;
+    Kernel compilerKernel;
+};
+
+/**
+ * This class exists only for backward compatibility.  Use ComputeContext::WorkTask instead.
+ */
+class OPENMM_EXPORT_COMMON CudaContext::WorkTask : public ComputeContext::WorkTask {
+};
+
+/**
+ * This class exists only for backward compatibility.  Use ComputeContext::ReorderListener instead.
+ */
+class OPENMM_EXPORT_COMMON CudaContext::ReorderListener : public ComputeContext::ReorderListener {
+};
+
+/**
+ * This class exists only for backward compatibility.  Use ComputeContext::ForcePreComputation instead.
+ */
+class OPENMM_EXPORT_COMMON CudaContext::ForcePreComputation : public ComputeContext::ForcePreComputation {
+};
+
+/**
+ * This class exists only for backward compatibility.  Use ComputeContext::ForcePostComputation instead.
+ */
+class OPENMM_EXPORT_COMMON CudaContext::ForcePostComputation : public ComputeContext::ForcePostComputation {
+};
+
+} // namespace OpenMM
+
+#endif /*OPENMM_CUDACONTEXT_H_*/
