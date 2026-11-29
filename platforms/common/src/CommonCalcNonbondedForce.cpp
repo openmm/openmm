@@ -137,21 +137,6 @@ private:
     ComputeKernel addForcesKernel;
 };
 
-class CommonCalcNonbondedForceKernel::PmePreComputation : public ComputeContext::ForcePreComputation {
-public:
-    PmePreComputation(ComputeContext& cc, Kernel& pme, CalcPmeReciprocalForceKernel::IO& io) : cc(cc), pme(pme), io(io) {
-    }
-    void computeForceAndEnergy(bool includeForces, bool includeEnergy, int groups) {
-        Vec3 boxVectors[3];
-        cc.getPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
-        pme.getAs<CalcPmeReciprocalForceKernel>().beginComputation(io, boxVectors, includeEnergy, true, false);
-    }
-private:
-    ComputeContext& cc;
-    Kernel pme;
-    CalcPmeReciprocalForceKernel::IO& io;
-};
-
 class CommonCalcNonbondedForceKernel::PmePostComputation : public ComputeContext::ForcePostComputation {
 public:
     PmePostComputation(Kernel& pme, CalcPmeReciprocalForceKernel::IO& io) : pme(pme), io(io) {
@@ -425,10 +410,11 @@ void CommonCalcNonbondedForceKernel::commonInitialize(const System& system, cons
                 try {
                     cpuPme = getPlatform().createKernel(CalcPmeReciprocalForceKernel::Name(), *cc.getContextImpl());
                     cpuPme.getAs<CalcPmeReciprocalForceKernel>().initialize(gridSizeX, gridSizeY, gridSizeZ, numParticles, {}, alpha, false);
-                    ComputeProgram program = cc.compileProgram(CommonKernelSources::pme, pmeDefines);
+                    map<string, string> replacements;
+                    replacements["CHARGE"] = "pos.w";
+                    ComputeProgram program = cc.compileProgram(cc.replaceStrings(CommonKernelSources::pme, replacements), pmeDefines);
                     ComputeKernel addForcesKernel = program->createKernel("addForces");
                     pmeio = new PmeIO(cc, addForcesKernel);
-                    cc.addPreComputation(new PmePreComputation(cc, cpuPme, *pmeio));
                     cc.addPostComputation(new PmePostComputation(cpuPme, *pmeio));
                 }
                 catch (OpenMMException& ex) {
@@ -924,6 +910,11 @@ double CommonCalcNonbondedForceKernel::execute(ContextImpl& context, bool includ
             }
         }
         recomputeParams = false;
+    }
+    if (useCpuPme) {
+        Vec3 boxVectors[3];
+        cc.getPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
+        cpuPme.getAs<CalcPmeReciprocalForceKernel>().beginComputation(*pmeio, boxVectors, includeEnergy, true, false);
     }
 
     // Do reciprocal space calculations.
