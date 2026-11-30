@@ -11,7 +11,7 @@
 #----------------------------------------------------
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_SOURCE_SUBDIRS . ../common)
 
 
@@ -96,5 +96,5 @@ IF (APPLE)
     INSTALL(CODE "EXECUTE_PROCESS(COMMAND install_name_tool -change ${CUDA_LIBRARY} @loader_path/${CUDA_LIBRARY} ${CMAKE_INSTALL_PREFIX}/lib/plugins/lib${SHARED_TARGET}.dylib)")
 ENDIF (APPLE)
 if(BUILD_TESTING AND OPENMM_BUILD_CUDA_TESTS)
-    SUBDIRS (tests)
+    ADD_SUBDIRECTORY (tests)
 endif(BUILD_TESTING AND OPENMM_BUILD_CUDA_TESTS)

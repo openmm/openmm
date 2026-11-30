@@ -14,11 +14,11 @@
 
 set(OPENMM_BUILD_METAL_TESTS TRUE CACHE BOOL "Whether to build Metal test cases")
 if(BUILD_TESTING AND OPENMM_BUILD_METAL_TESTS)
-    SUBDIRS (tests)
+    ADD_SUBDIRECTORY (tests)
 endif(BUILD_TESTING AND OPENMM_BUILD_METAL_TESTS)
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_SOURCE_SUBDIRS . ../common)
 
 
@@ -90,7 +90,7 @@ INCLUDE_DIRECTORIES(BEFORE ${CMAKE_CURRENT_BINARY_DIR}/../common/src)
 FILE(GLOB CORE_HEADERS include/*.h ${KERNELS_H})
 INSTALL_FILES(/include/openmm/metal FILES ${CORE_HEADERS})
 
-SUBDIRS (sharedTarget)
+ADD_SUBDIRECTORY (sharedTarget)
 IF(OPENMM_BUILD_STATIC_LIB)
-    SUBDIRS (staticTarget)
+    ADD_SUBDIRECTORY (staticTarget)
 ENDIF(OPENMM_BUILD_STATIC_LIB)

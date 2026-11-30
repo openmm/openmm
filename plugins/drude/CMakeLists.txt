@@ -15,7 +15,7 @@
 #INCLUDE(Dart)
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_DRUDE_PLUGIN_SOURCE_SUBDIRS . openmmapi serialization)
 
 SET(OPENMM_DRUDE_LIBRARY_NAME OpenMMDrude)
