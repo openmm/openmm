@@ -5,7 +5,7 @@ channels:
 dependencies:
 # build
 - jom
-- cmake<4.0
+- cmake
 - ccache
 - m2-coreutils
 # host
