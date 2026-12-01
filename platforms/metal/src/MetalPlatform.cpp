@@ -100,10 +100,8 @@ MetalPlatform::MetalPlatform() {
     registerKernelFactory(ApplyMonteCarloBarostatKernel::Name(), factory);
     registerKernelFactory(RemoveCMMotionKernel::Name(), factory);
     platformProperties.push_back(MetalPrecision());
-    platformProperties.push_back(MetalUseCpuPme());
     platformProperties.push_back(MetalDeterministicForces());
     setPropertyDefaultValue(MetalPrecision(), "single");
-    setPropertyDefaultValue(MetalUseCpuPme(), "false");
     setPropertyDefaultValue(MetalDeterministicForces(), "false");
 }
 
@@ -133,32 +131,24 @@ void MetalPlatform::setPropertyValue(Context& context, const string& property, c
 void MetalPlatform::contextCreated(ContextImpl& context, const map<string, string>& properties) const {
     string precisionPropValue = (properties.find(MetalPrecision()) == properties.end() ?
             getPropertyDefaultValue(MetalPrecision()) : properties.find(MetalPrecision())->second);
-    string cpuPmePropValue = (properties.find(MetalUseCpuPme()) == properties.end() ?
-            getPropertyDefaultValue(MetalUseCpuPme()) : properties.find(MetalUseCpuPme())->second);
     string deterministicForcesValue = (properties.find(MetalDeterministicForces()) == properties.end() ?
             getPropertyDefaultValue(MetalDeterministicForces()) : properties.find(MetalDeterministicForces())->second);
     transform(precisionPropValue.begin(), precisionPropValue.end(), precisionPropValue.begin(), ::tolower);
-    transform(cpuPmePropValue.begin(), cpuPmePropValue.end(), cpuPmePropValue.begin(), ::tolower);
     transform(deterministicForcesValue.begin(), deterministicForcesValue.end(), deterministicForcesValue.begin(), ::tolower);
-    vector<string> pmeKernelName;
-//    pmeKernelName.push_back(CalcPmeReciprocalForceKernel::Name());
-    if (!supportsKernels(pmeKernelName))
-        cpuPmePropValue = "false";
     int threads = getNumProcessors();
     char* threadsEnv = getenv("OPENMM_CPU_THREADS");
     if (threadsEnv != NULL)
         stringstream(threadsEnv) >> threads;
-    context.setPlatformData(new PlatformData(&context, context.getSystem(), precisionPropValue, cpuPmePropValue,
+    context.setPlatformData(new PlatformData(&context, context.getSystem(), precisionPropValue,
             deterministicForcesValue, threads, NULL));
 }
 
 void MetalPlatform::linkedContextCreated(ContextImpl& context, ContextImpl& originalContext) const {
     Platform& platform = originalContext.getPlatform();
     string precisionPropValue = platform.getPropertyValue(originalContext.getOwner(), MetalPrecision());
-    string cpuPmePropValue = platform.getPropertyValue(originalContext.getOwner(), MetalUseCpuPme());
     string deterministicForcesValue = platform.getPropertyValue(originalContext.getOwner(), MetalDeterministicForces());
     int threads = reinterpret_cast<PlatformData*>(originalContext.getPlatformData())->threads.getNumThreads();
-    context.setPlatformData(new PlatformData(&context, context.getSystem(), precisionPropValue, cpuPmePropValue,
+    context.setPlatformData(new PlatformData(&context, context.getSystem(), precisionPropValue,
             deterministicForcesValue, threads, &originalContext));
 }
 
@@ -168,9 +158,8 @@ void MetalPlatform::contextDestroyed(ContextImpl& context) const {
 }
 
 MetalPlatform::PlatformData::PlatformData(ContextImpl* context, const System& system, const string& precisionProperty,
-            const string& cpuPmeProperty, const string& deterministicForcesProperty,
-            int numThreads, ContextImpl* originalContext) : context(context), removeCM(false), stepCount(0),
-            computeForceCount(0), time(0.0), hasInitializedContexts(false), threads(numThreads) {
+            const string& deterministicForcesProperty, int numThreads, ContextImpl* originalContext) : context(context),
+            removeCM(false), stepCount(0), computeForceCount(0), time(0.0), hasInitializedContexts(false), threads(numThreads) {
     PlatformData* originalData = NULL;
     if (originalContext != NULL)
         originalData = reinterpret_cast<PlatformData*>(originalContext->getPlatformData());
@@ -184,10 +173,8 @@ MetalPlatform::PlatformData::PlatformData(ContextImpl* context, const System& sy
             delete contexts[i];
         throw;
     }
-    useCpuPme = (cpuPmeProperty == "true");
     deterministicForces = (deterministicForcesProperty == "true");
     propertyValues[MetalPlatform::MetalPrecision()] = precisionProperty;
-    propertyValues[MetalPlatform::MetalUseCpuPme()] = useCpuPme ? "true" : "false";
     propertyValues[MetalPlatform::MetalDeterministicForces()] = deterministicForces ? "true" : "false";
     contextEnergy.resize(contexts.size());
 }

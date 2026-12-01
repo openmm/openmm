@@ -113,7 +113,6 @@ private:
     };
     class ForceInfo;
     class PmeIO;
-    class PmePreComputation;
     class PmePostComputation;
     class SyncQueuePreComputation;
     class SyncQueuePostComputation;
