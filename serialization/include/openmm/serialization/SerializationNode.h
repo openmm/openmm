@@ -97,7 +97,9 @@ public:
      */
     SerializationNode& getChildNode(const std::string& name);
     /**
-     * Get a map containing all of this node's properties.
+     * Get a newly constructed map containing all of this node's properties.
+     * Each call returns a separate map by value. Store the returned map when
+     * taking iterators or making repeated lookups in the same snapshot.
      */
     const std::map<std::string, std::string> getProperties() const;
     /**

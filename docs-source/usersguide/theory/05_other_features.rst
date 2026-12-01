@@ -95,6 +95,11 @@ XMLSerializer is a templatized class that, in principle, can be used to
 serialize any type of object.  At present, however, only System, Force,
 Integrator, and State are supported.
 
+.. versionchanged:: 8.6
+   In C++, :code:`SerializationNode::getProperties()` returns a new map by
+   value.  Store the returned map in a variable before taking iterators so
+   that the begin and end iterators refer to the same map.
+
 Force Groups
 ************
 
