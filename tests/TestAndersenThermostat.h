@@ -194,6 +194,37 @@ void testRandomSeed() {
     }
 }
 
+void testCollisionFrequency() {
+    const int numParticles = 100;
+    const double temp = 100.0;
+    const double collisionFreq = 10.0;
+    const int numSteps = 1000;
+    System system;
+    for (int i = 0; i < numParticles; i++)
+        system.addParticle(1.0);
+    VerletIntegrator integrator(0.01);
+    AndersenThermostat* thermostat = new AndersenThermostat(temp, collisionFreq);
+    system.addForce(thermostat);
+    Context context(system, integrator, platform);
+    vector<Vec3> positions(numParticles);
+    context.setPositions(positions);
+    context.setVelocitiesToTemperature(temp);
+    vector<Vec3> velocities = context.getState(State::Velocities).getVelocities();
+    int numCollisions = 0;
+    for (int i = 0; i < numSteps; i++) {
+        integrator.step(1);
+        vector<Vec3> newVelocities = context.getState(State::Velocities).getVelocities();
+        for (int j = 0; j < numParticles; j++) {
+            Vec3 d = velocities[j]-newVelocities[j];
+            if (sqrt(d.dot(d)) > 1e-8)
+                numCollisions++;
+        }
+        velocities = newVelocities;
+    }
+    double expectedCollisions = (1.0-exp(-collisionFreq*integrator.getStepSize()))*numSteps*numParticles;
+    ASSERT(numCollisions > 0.95*expectedCollisions && numCollisions < 1.05*expectedCollisions);
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -202,6 +233,7 @@ int main(int argc, char* argv[]) {
         testTemperature();
         testConstraints();
         testRandomSeed();
+        testCollisionFrequency();
         runPlatformTests();
     }
     catch(const exception& e) {
