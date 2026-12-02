@@ -114,6 +114,16 @@ IntegrationUtilities::IntegrationUtilities(ComputeContext& context, const System
     if (keWorkGroupSize > 512)
         keWorkGroupSize = 512;
 
+    // The kinetic energy is summed in two passes: each work group sums a contiguous share of the atoms, then a
+    // single work group adds up the partial sums in a fixed order, so the result is deterministic.
+
+    keNumGroups = min(context.getNumThreadBlocks(), (context.getNumAtoms()+keWorkGroupSize-1)/keWorkGroupSize);
+    keNumGroups = max(keNumGroups, 1);
+    if (context.getUseDoublePrecision() || context.getUseMixedPrecision())
+        kineticEnergyPartialSums.initialize<double>(context, keNumGroups, "kineticEnergyPartialSums");
+    else
+        kineticEnergyPartialSums.initialize<float>(context, keNumGroups, "kineticEnergyPartialSums");
+
     // Record the set of constraints and how many constraints each atom is involved in.
 
     vector<int> atom1;
@@ -637,6 +647,7 @@ IntegrationUtilities::IntegrationUtilities(ComputeContext& context, const System
     randomKernel = program->createKernel("generateRandomNumbers");
     timeShiftKernel = program->createKernel("timeShiftVelocities");
     kineticEnergyKernel = program->createKernel("computeKineticEnergy");
+    kineticEnergySumKernel = program->createKernel("sumKineticEnergy");
 
     // Set arguments for virtual site kernels.
 
@@ -800,7 +811,10 @@ IntegrationUtilities::IntegrationUtilities(ComputeContext& context, const System
     // Set arguments of kinetic energy kernel.
 
     kineticEnergyKernel->addArg(context.getVelm());
-    kineticEnergyKernel->addArg(kineticEnergy);
+    kineticEnergyKernel->addArg(kineticEnergyPartialSums);
+    kineticEnergySumKernel->addArg(kineticEnergyPartialSums);
+    kineticEnergySumKernel->addArg(keNumGroups);
+    kineticEnergySumKernel->addArg(kineticEnergy);
 }
 
 void IntegrationUtilities::setNextStepSize(double size) {
@@ -978,7 +992,8 @@ double IntegrationUtilities::computeKineticEnergy(double timeShift) {
     
     // Compute the kinetic energy.
     
-    kineticEnergyKernel->execute(keWorkGroupSize, keWorkGroupSize);
+    kineticEnergyKernel->execute(keNumGroups*keWorkGroupSize, keWorkGroupSize);
+    kineticEnergySumKernel->execute(keWorkGroupSize, keWorkGroupSize);
     
     // Restore the velocities.
     
