@@ -152,10 +152,10 @@ public:
             zperiodic = location[2]-minz;
         }
         else {
-            float scale2 = floorf(location[2]*recipBoxSize[2]);
+            float scale2 = (location[2] == periodicBoxSize[2] ? 0.0f : floorf(location[2]*recipBoxSize[2]));
             yperiodic = location[1]-periodicBoxVectors[2][1]*scale2;
             zperiodic = location[2]-periodicBoxVectors[2][2]*scale2;
-            float scale1 = floorf(yperiodic*recipBoxSize[1]);
+            float scale1 = (yperiodic == periodicBoxSize[1] ? 0.0f : floorf(yperiodic*recipBoxSize[1]));
             yperiodic -= periodicBoxVectors[1][1]*scale1;
         }
         int y = max(0, min(ny-1, int(floorf(yperiodic / voxelSizeY))));
@@ -617,7 +617,7 @@ const std::vector<int>& CpuNeighborList::getBlockNeighbors(int blockIndex) const
 
 const std::vector<CpuNeighborList::BlockExclusionMask>& CpuNeighborList::getBlockExclusions(int blockIndex) const {
     return blockExclusions[blockIndex];
-    
+
 }
 
 CpuNeighborList::NeighborIterator CpuNeighborList::getNeighborIterator(int blockIndex) const {
