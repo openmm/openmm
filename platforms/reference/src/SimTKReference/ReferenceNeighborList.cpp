@@ -166,40 +166,36 @@ public:
         int dIndexX = int(maxDistance / voxelSizeX) + 1; // How may voxels away do we have to look?
         int dIndexY = int(maxDistance / voxelSizeY) + 1;
         int dIndexZ = int(maxDistance / voxelSizeZ) + 1;
+        // In a triclinic box the lattice images shift atoms along the other
+        // axes (b_x, c_x shift x; c_y shifts y). A window of +-dIndex voxels
+        // only bounds the wrapped displacement in the *diagonal* direction of
+        // each axis, so it can miss pairs whose minimum image is inside the
+        // cutoff but whose close image lies several voxels away along a
+        // skewed axis (issue #5612). Widen the x and y windows by the maximum
+        // image shift the searched z and y ranges can produce.
+        int Ky = dIndexY + (usePeriodic
+                ? (int) ceil(dIndexZ*fabs(periodicBoxVectors[2][1])/voxelSizeY) : 0);
+        int Kx = dIndexX + (usePeriodic
+                ? (int) ceil((dIndexY*fabs(periodicBoxVectors[1][0])
+                              + dIndexZ*fabs(periodicBoxVectors[2][0]))/voxelSizeX) : 0);
         VoxelIndex centerVoxelIndex = getVoxelIndex(locationI);
         int minz = centerVoxelIndex.z-dIndexZ;
         int maxz = centerVoxelIndex.z+dIndexZ;
-        if (usePeriodic)
-            maxz = min(maxz, minz+nz-1);
         for (int z = minz; z <= maxz; ++z)
         {
-            int boxz = (int) floor((float) z/nz);
-            int miny = centerVoxelIndex.y-dIndexY;
-            int maxy = centerVoxelIndex.y+dIndexY;
-            if (usePeriodic) {
-                double yoffset = boxz*periodicBoxVectors[2][1]/voxelSizeY;
-                miny -= (int) ceil(yoffset);
-                maxy -= (int) floor(yoffset);
-                maxy = min(maxy, miny+ny-1);
-            }
+            int miny = centerVoxelIndex.y-Ky;
+            int maxy = centerVoxelIndex.y+Ky;
             for (int y = miny; y <= maxy; ++y)
             {
-                int boxy = (int) floor((float) y/ny);
-                int minx = centerVoxelIndex.x-dIndexX;
-                int maxx = centerVoxelIndex.x+dIndexX;
-                if (usePeriodic) {
-                    double xoffset = (boxy*periodicBoxVectors[1][0]+boxz*periodicBoxVectors[2][0])/voxelSizeX;
-                    minx -= (int) ceil(xoffset);
-                    maxx -= (int) floor(xoffset);
-                    maxx = min(maxx, minx+nx-1);
-                }
+                int minx = centerVoxelIndex.x-Kx;
+                int maxx = centerVoxelIndex.x+Kx;
                 for (int x = minx; x <= maxx; ++x)
                 {
                     VoxelIndex voxelIndex(x, y, z);
                     if (usePeriodic) {
-                        voxelIndex.x = (x+nx)%nx;
-                        voxelIndex.y = (y+ny)%ny;
-                        voxelIndex.z = (z+nz)%nz;
+                        voxelIndex.x = ((x % nx) + nx) % nx;
+                        voxelIndex.y = ((y % ny) + ny) % ny;
+                        voxelIndex.z = ((z % nz) + nz) % nz;
                     }
                     const map<VoxelIndex, Voxel>::const_iterator voxelEntry = voxelMap.find(voxelIndex);
                     if (voxelEntry == voxelMap.end()) continue; // no such voxel; skip

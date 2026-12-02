@@ -150,6 +150,50 @@ void testCoordinateJustBelowZero() {
     }
 }
 
+void testTriclinicSkew() {
+    // Strongly skewed reduced triclinic boxes: the wrapped-voxel window can
+    // need several lattice images along a skewed axis, and shifted windows can
+    // start below -n where the old (x+nx)%nx went negative (issue #5612).
+    const double cutoffs[] = {0.927, 0.9657};
+    Vec3 boxes[2][3] = {
+        // case A: hexagonal cell (b_y < 3*cutoff)
+        {Vec3(2.952, 0, 0), Vec3(-1.476, 2.5565, 0), Vec3(0, 0, 2.0608)},
+        // case B: b_x, c_x, c_y all nonzero (negative modulo territory)
+        {Vec3(2.7245, 0, 0), Vec3(-1.3622, 2.3594, 0), Vec3(-0.1215, 0.9410, 3.0862)},
+    };
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(20261202, sfmt);
+    for (int b = 0; b < 2; b++) {
+        // the two issue placements
+        vector<Vec3> particleList;
+        if (b == 0) {
+            particleList.push_back(Vec3(-0.1904, 2.0156, 0.6248));
+            particleList.push_back(Vec3(-0.2014, 1.2404, 0.7755));
+        } else {
+            particleList.push_back(Vec3(-0.0162, 2.0677, 3.0268));
+            particleList.push_back(Vec3(0.0239, 0.2366, 0.2467));
+        }
+        vector<set<int> > exclusions(2);
+        NeighborList neighborList;
+        computeNeighborListVoxelHash(neighborList, 2, particleList, exclusions, boxes[b], true, cutoffs[b]);
+        verifyNeighborList(neighborList, 2, particleList, boxes[b], cutoffs[b]);
+        // randomized in-box points, denser occupancy (missing pairs need voxel
+        // neighbors to exist; 2-point placements alone under-detect)
+        const int numParticles = 150;
+        vector<Vec3> many(numParticles);
+        for (int i = 0; i < numParticles; i++) {
+            many[i][0] = genrand_real2(sfmt)*boxes[b][0][0]
+                + genrand_real2(sfmt)*boxes[b][1][0] + genrand_real2(sfmt)*boxes[b][2][0];
+            many[i][1] = genrand_real2(sfmt)*boxes[b][1][1]
+                + genrand_real2(sfmt)*boxes[b][2][1];
+            many[i][2] = genrand_real2(sfmt)*boxes[b][2][2];
+        }
+        vector<set<int> > manyExclusions(numParticles);
+        computeNeighborListVoxelHash(neighborList, numParticles, many, manyExclusions, boxes[b], true, cutoffs[b]);
+        verifyNeighborList(neighborList, numParticles, many, boxes[b], cutoffs[b]);
+    }
+}
+
 int main() 
 {
     try {
@@ -157,6 +201,7 @@ int main()
         testPeriodic();
         testTriclinic();
         testCoordinateJustBelowZero();
+        testTriclinicSkew();
     }
     catch(const exception& e) {
         cout << "exception: " << e.what() << endl;
