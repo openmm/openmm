@@ -1,11 +1,17 @@
 /**
  * Apply the Andersen thermostat to adjust particle velocities.
+ *
+ * randomRange is supplied by the host as sqrt(2)*erfinv(p), where
+ * p = 1-exp(-collisionFrequency*stepSize) is the requested collision
+ * probability per step. The collision test below is |Z| < randomRange with
+ * Z standard normal, so the collision probability is erf(randomRange/sqrt(2))
+ * = erf(erfinv(p)) = p, exactly as requested. (Computing erf(p/sqrt(2)) here
+ * instead gave erf(erf(p/sqrt(2))/sqrt(2)) ~ 0.64*p for small p, and capped
+ * the probability at ~0.505: issue #5620.)
  */
 
-KERNEL void applyAndersenThermostat(int numAtoms, float collisionFrequency, float kT, GLOBAL mixed4* velm, real stepSize, GLOBAL const float4* RESTRICT random,
+KERNEL void applyAndersenThermostat(int numAtoms, float kT, GLOBAL mixed4* velm, real randomRange, GLOBAL const float4* RESTRICT random,
         unsigned int randomIndex, GLOBAL const int* RESTRICT atomGroups) {
-    float collisionProbability = (float) (1-EXP(-collisionFrequency*stepSize));
-    float randomRange = (float) erf(collisionProbability/SQRT(2.0f));
     for (int index = GLOBAL_ID; index < numAtoms; index += GLOBAL_SIZE) {
         mixed4 velocity = velm[index];
         float4 selectRand = random[randomIndex+atomGroups[index]];

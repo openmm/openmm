@@ -4255,7 +4255,6 @@ void CommonApplyAndersenThermostatKernel::initialize(const System& system, const
     atomGroups.upload(atoms);
     kernel->addArg(system.getNumParticles());
     kernel->addArg();
-    kernel->addArg();
     kernel->addArg(cc.getVelm());
     kernel->addArg();
     kernel->addArg(cc.getIntegrationUtilities().getRandom());
@@ -4265,14 +4264,35 @@ void CommonApplyAndersenThermostatKernel::initialize(const System& system, const
 
 void CommonApplyAndersenThermostatKernel::execute(ContextImpl& context) {
     ContextSelector selector(cc);
-    kernel->setArg(1, (float) context.getParameter(AndersenThermostat::CollisionFrequency()));
-    kernel->setArg(2, (float) (BOLTZ*context.getParameter(AndersenThermostat::Temperature())));
+    kernel->setArg(1, (float) (BOLTZ*context.getParameter(AndersenThermostat::Temperature())));
     double stepSize = context.getIntegrator().getStepSize();
-    if (cc.getUseDoublePrecision())
-        kernel->setArg(4, stepSize);
-    else
-        kernel->setArg(4, (float) stepSize);
-    kernel->setArg(6, cc.getIntegrationUtilities().prepareRandomNumbers(cc.getPaddedNumAtoms()));
+    // The collision test in the kernel is |Z| < randomRange with Z standard
+    // normal, so the collision probability is erf(randomRange/sqrt(2)). Supply
+    // randomRange = sqrt(2)*erfinv(p) so that probability is exactly p.
+    // (Computing erf(p/sqrt(2)) in the kernel instead yielded
+    // erf(erf(p/sqrt(2))/sqrt(2)) ~ 0.64*p for small p: issue #5620.)
+    // Computing this on the host keeps the kernel identical across CUDA and
+    // OpenCL and avoids per-platform inverse-erf availability.
+    double p = 1.0 - std::exp(-context.getParameter(AndersenThermostat::CollisionFrequency()) * stepSize);
+    float randomRange;
+    if (p >= 1.0)
+        randomRange = 10.0f; // probability 1 to machine precision
+    else {
+        // Inverse of std::erf by bisection (C++ has no std::erfinv); 60
+        // iterations give double-precision accuracy, far beyond the float
+        // precision of the kernel argument.
+        double lo = -6.0, hi = 6.0;
+        for (int i = 0; i < 60; i++) {
+            double mid = 0.5*(lo+hi);
+            if (erf(mid) < p)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        randomRange = (float) (M_SQRT2*0.5*(lo+hi));
+    }
+    kernel->setArg(3, randomRange);
+    kernel->setArg(5, cc.getIntegrationUtilities().prepareRandomNumbers(cc.getPaddedNumAtoms()));
     kernel->execute(cc.getNumAtoms());
 }
 

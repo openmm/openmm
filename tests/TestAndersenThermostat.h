@@ -37,6 +37,7 @@
 #include "sfmt/SFMT.h"
 #include <iostream>
 #include <vector>
+#include <cmath>
 
 using namespace OpenMM;
 using namespace std;
@@ -194,6 +195,48 @@ void testRandomSeed() {
     }
 }
 
+void testCollisionProbability() {
+    // With no forces, a velocity changes only in a collision, so the fraction
+    // of velocity-changing steps estimates the collision probability. The GPU
+    // platforms previously computed erf(p/sqrt(2)) instead of the inverse,
+    // yielding erf(erf(p/sqrt(2))/sqrt(2)) ~ 0.64*p for small p (issue #5620).
+    const int numParticles = 20000;
+    const int numSteps = 50;
+    const double temp = 300.0;
+    System system;
+    VerletIntegrator integrator(0.002);
+    AndersenThermostat* thermostat = new AndersenThermostat(temp, 1.0);
+    system.addForce(thermostat);
+    for (int i = 0; i < numParticles; ++i)
+        system.addParticle(1.0);
+    Context context(system, integrator, platform);
+    context.setVelocitiesToTemperature(temp);
+    // Scale collision frequency per case; frequency is set through the parameter.
+    const double frequencies[] = {10.0, 100.0, 500.0, 2000.0};
+    const double stepSize = 0.002;
+    for (double freq : frequencies) {
+        thermostat->setDefaultCollisionFrequency(freq);
+        context.reinitialize(true);
+        context.setVelocitiesToTemperature(temp);
+        // Estimate the collision fraction from how often velocities change
+        // (with no forces, velocity changes only in a collision).
+        int changed = 0;
+        for (int step = 0; step < numSteps; ++step) {
+            vector<Vec3> velA = context.getState(State::Velocities).getPositions();
+            integrator.step(1);
+            vector<Vec3> velB = context.getState(State::Velocities).getPositions();
+            for (int i = 0; i < numParticles; ++i)
+                if (velA[i] != velB[i])
+                    changed++;
+        }
+        double p = 1.0 - exp(-freq*stepSize);
+        double measured = (double) changed / ((double) numParticles*numSteps);
+        // GPU vs Reference must agree within sampling noise; the buggy kernel
+        // gave erf(erf(p/sqrt2)/sqrt2) which is far below p at every frequency.
+        ASSERT_USUALLY_EQUAL_TOL(p, measured, 0.15*p);
+    }
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -202,6 +245,7 @@ int main(int argc, char* argv[]) {
         testTemperature();
         testConstraints();
         testRandomSeed();
+        testCollisionProbability();
         runPlatformTests();
     }
     catch(const exception& e) {
