@@ -60,13 +60,6 @@ public:
         return key;
     }
     /**
-     * This is the name of the parameter for selecting whether to use the CPU based PME calculation.
-     */
-    static const std::string& MetalUseCpuPme() {
-        static const std::string key = "UseCpuPme";
-        return key;
-    }
-    /**
      * This is the name of the parameter for requesting that force computations be fully deterministic.
      */
     static const std::string& MetalDeterministicForces() {
@@ -78,15 +71,14 @@ public:
 class MetalPlatform::PlatformData {
 public:
     PlatformData(ContextImpl* context, const System& system, const std::string& precisionProperty,
-            const std::string& cpuPmeProperty, const std::string& deterministicForcesProperty, int numThreads,
-            ContextImpl* originalContext);
+            const std::string& deterministicForcesProperty, int numThreads, ContextImpl* originalContext);
     ~PlatformData();
     void initializeContexts(const System& system);
     void syncContexts();
     ContextImpl* context;
     std::vector<MetalContext*> contexts;
     std::vector<double> contextEnergy;
-    bool hasInitializedContexts, removeCM, useCpuPme, deterministicForces;
+    bool hasInitializedContexts, removeCM, deterministicForces;
     int cmMotionFrequency, computeForceCount;
     long long stepCount;
     double time;

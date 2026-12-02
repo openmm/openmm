@@ -3300,7 +3300,12 @@ void CommonIntegrateVariableVerletStepKernel::initialize(const System& system, c
     kernel1 = program->createKernel("integrateVerletPart1");
     kernel2 = program->createKernel("integrateVerletPart2");
     selectSizeKernel = program->createKernel("selectVerletStepSize");
+    errorKernel = program->createKernel("computeVerletStepError");
     blockSize = min(256, system.getNumParticles());
+    errorBlockSize = min(256, cc.getMaxThreadBlockSize());
+    numErrorBlocks = min(cc.getNumThreadBlocks(), (system.getNumParticles()+errorBlockSize-1)/errorBlockSize);
+    bool useDouble = cc.getUseDoublePrecision() || cc.getUseMixedPrecision();
+    errorBuffer.initialize(cc, numErrorBlocks, useDouble ? sizeof(double) : sizeof(float), "errorBuffer");
 }
 
 double CommonIntegrateVariableVerletStepKernel::execute(ContextImpl& context, const VariableVerletIntegrator& integrator, double maxTime) {
@@ -3310,6 +3315,11 @@ double CommonIntegrateVariableVerletStepKernel::execute(ContextImpl& context, co
     int paddedNumAtoms = cc.getPaddedNumAtoms();
     if (!hasInitializedKernels) {
         hasInitializedKernels = true;
+        const System& system = context.getSystem();
+        int massiveParticles = 0;
+        for (int i = 0; i < system.getNumParticles(); i++)
+            if (system.getParticleMass(i) != 0.0)
+                massiveParticles++;
         kernel1->addArg(numAtoms);
         kernel1->addArg(paddedNumAtoms);
         kernel1->addArg(integration.getStepSize());
@@ -3326,13 +3336,18 @@ double CommonIntegrateVariableVerletStepKernel::execute(ContextImpl& context, co
         kernel2->addArg(integration.getPosDelta());
         if (cc.getUseMixedPrecision())
             kernel2->addArg(cc.getPosqCorrection());
+        errorKernel->addArg(numAtoms);
+        errorKernel->addArg(paddedNumAtoms);
+        errorKernel->addArg(cc.getVelm());
+        errorKernel->addArg(cc.getLongForceBuffer());
+        errorKernel->addArg(errorBuffer);
         selectSizeKernel->addArg(numAtoms);
-        selectSizeKernel->addArg(paddedNumAtoms);
+        selectSizeKernel->addArg(massiveParticles);
+        selectSizeKernel->addArg(numErrorBlocks);
         selectSizeKernel->addArg();
         selectSizeKernel->addArg();
         selectSizeKernel->addArg(cc.getIntegrationUtilities().getStepSize());
-        selectSizeKernel->addArg(cc.getVelm());
-        selectSizeKernel->addArg(cc.getLongForceBuffer());
+        selectSizeKernel->addArg(errorBuffer);
     }
 
     // Select the step size to use.
@@ -3343,13 +3358,14 @@ double CommonIntegrateVariableVerletStepKernel::execute(ContextImpl& context, co
         maxStepSize = min(integrator.getMaximumStepSize(), maxStepSize);
     float maxStepSizeFloat = (float) maxStepSize;
     if (useDouble) {
-        selectSizeKernel->setArg(2, maxStepSize);
-        selectSizeKernel->setArg(3, integrator.getErrorTolerance());
+        selectSizeKernel->setArg(3, maxStepSize);
+        selectSizeKernel->setArg(4, integrator.getErrorTolerance());
     }
     else {
-        selectSizeKernel->setArg(2, maxStepSizeFloat);
-        selectSizeKernel->setArg(3, (float) integrator.getErrorTolerance());
+        selectSizeKernel->setArg(3, maxStepSizeFloat);
+        selectSizeKernel->setArg(4, (float) integrator.getErrorTolerance());
     }
+    errorKernel->execute(numErrorBlocks*errorBlockSize, errorBlockSize);
     selectSizeKernel->execute(blockSize, blockSize);
 
     // Call the first integration kernel.
@@ -3399,7 +3415,8 @@ void CommonIntegrateVariableLangevinStepKernel::initialize(const System& system,
     kernel1 = program->createKernel("integrateLangevinMiddlePart1");
     kernel2 = program->createKernel("integrateLangevinMiddlePart2");
     kernel3 = program->createKernel("integrateLangevinMiddlePart3");
-    if (cc.getUseDoublePrecision() || cc.getUseMixedPrecision()) {
+    bool useDouble = cc.getUseDoublePrecision() || cc.getUseMixedPrecision();
+    if (useDouble) {
         params.initialize<double>(cc, 3, "langevinMiddleParams");
         oldDelta.initialize<mm_double4>(cc, cc.getPaddedNumAtoms(), "oldDelta");
     }
@@ -3408,8 +3425,12 @@ void CommonIntegrateVariableLangevinStepKernel::initialize(const System& system,
         oldDelta.initialize<mm_float4>(cc, cc.getPaddedNumAtoms(), "oldDelta");
     }
     selectSizeKernel = program->createKernel("selectLangevinStepSize");
+    errorKernel = program->createKernel("computeLangevinStepError");
     blockSize = min(256, system.getNumParticles());
     blockSize = max(blockSize, (int) params.getSize());
+    errorBlockSize = min(256, cc.getMaxThreadBlockSize());
+    numErrorBlocks = min(cc.getNumThreadBlocks(), (system.getNumParticles()+errorBlockSize-1)/errorBlockSize);
+    errorBuffer.initialize(cc, numErrorBlocks, useDouble ? sizeof(double) : sizeof(float), "errorBuffer");
 }
 
 double CommonIntegrateVariableLangevinStepKernel::execute(ContextImpl& context, const VariableLangevinIntegrator& integrator, double maxTime) {
@@ -3420,6 +3441,11 @@ double CommonIntegrateVariableLangevinStepKernel::execute(ContextImpl& context, 
     bool useDouble = cc.getUseDoublePrecision() || cc.getUseMixedPrecision();
     if (!hasInitializedKernels) {
         hasInitializedKernels = true;
+        const System& system = context.getSystem();
+        int massiveParticles = 0;
+        for (int i = 0; i < system.getNumParticles(); i++)
+            if (system.getParticleMass(i) != 0.0)
+                massiveParticles++;
         kernel1->addArg(numAtoms);
         kernel1->addArg(paddedNumAtoms);
         kernel1->addArg(cc.getVelm());
@@ -3441,13 +3467,18 @@ double CommonIntegrateVariableLangevinStepKernel::execute(ContextImpl& context, 
         kernel3->addArg(integration.getStepSize());
         if (cc.getUseMixedPrecision())
             kernel3->addArg(cc.getPosqCorrection());
+        errorKernel->addArg(numAtoms);
+        errorKernel->addArg(paddedNumAtoms);
+        errorKernel->addArg(cc.getVelm());
+        errorKernel->addArg(cc.getLongForceBuffer());
+        errorKernel->addArg(errorBuffer);
         selectSizeKernel->addArg(numAtoms);
-        selectSizeKernel->addArg(paddedNumAtoms);
+        selectSizeKernel->addArg(massiveParticles);
+        selectSizeKernel->addArg(numErrorBlocks);
         for (int i = 0; i < 4; i++)
             selectSizeKernel->addArg();
         selectSizeKernel->addArg(integration.getStepSize());
-        selectSizeKernel->addArg(cc.getVelm());
-        selectSizeKernel->addArg(cc.getLongForceBuffer());
+        selectSizeKernel->addArg(errorBuffer);
         selectSizeKernel->addArg(params);
     }
 
@@ -3458,17 +3489,18 @@ double CommonIntegrateVariableLangevinStepKernel::execute(ContextImpl& context, 
         maxStepSize = min(integrator.getMaximumStepSize(), maxStepSize);
     float maxStepSizeFloat = (float) maxStepSize;
     if (useDouble) {
-        selectSizeKernel->setArg(2, maxStepSize);
-        selectSizeKernel->setArg(3, integrator.getErrorTolerance());
-        selectSizeKernel->setArg(4, integrator.getFriction());
-        selectSizeKernel->setArg(5, BOLTZ*integrator.getTemperature());
+        selectSizeKernel->setArg(3, maxStepSize);
+        selectSizeKernel->setArg(4, integrator.getErrorTolerance());
+        selectSizeKernel->setArg(5, integrator.getFriction());
+        selectSizeKernel->setArg(6, BOLTZ*integrator.getTemperature());
     }
     else {
-        selectSizeKernel->setArg(2, maxStepSizeFloat);
-        selectSizeKernel->setArg(3, (float) integrator.getErrorTolerance());
-        selectSizeKernel->setArg(4, (float) integrator.getFriction());
-        selectSizeKernel->setArg(5, (float) (BOLTZ*integrator.getTemperature()));
+        selectSizeKernel->setArg(3, maxStepSizeFloat);
+        selectSizeKernel->setArg(4, (float) integrator.getErrorTolerance());
+        selectSizeKernel->setArg(5, (float) integrator.getFriction());
+        selectSizeKernel->setArg(6, (float) (BOLTZ*integrator.getTemperature()));
     }
+    errorKernel->execute(numErrorBlocks*errorBlockSize, errorBlockSize);
     selectSizeKernel->execute(blockSize, blockSize);
 
     // Perform the integration.

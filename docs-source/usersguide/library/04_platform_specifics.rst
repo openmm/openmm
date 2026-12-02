@@ -127,9 +127,6 @@ The Metal Platform recognizes the following Platform-specific properties:
   emulates it by using two single precision numbers to represent a single number
   to higher precision.  This is slightly less accurate than true double precision,
   but much more accurate than single precision.)
-* UseCpuPme: This selects whether to use the CPU-based PME implementation.
-  The allowed values are “true” or “false”.  Depending on your hardware, this
-  might (or might not) improve performance.
 * DeterministicForces: In some cases, the Metal platform may compute forces
   in ways that are not fully deterministic (typically differing in what order a
   set of numbers get added together).  This means that if you compute the forces
