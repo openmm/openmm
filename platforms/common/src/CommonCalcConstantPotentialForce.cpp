@@ -592,6 +592,9 @@ void CommonConstantPotentialCGSolver::solveImpl(CommonCalcConstantPotentialForce
         // Periodically recompute the gradient vector instead of updating it to
         // reduce the accumulation of roundoff error.
         if (iter != 0 && iter % 32 == 0) {
+            // electrodeCharges still holds the step vector from the matrix-vector
+            // product; the gradient must be evaluated at the current charges.
+            q.copyTo(kernel.electrodeCharges);
             kernel.mustUpdateElectrodeCharges = true;
             kernel.doDerivatives();
             kernel.chargeDerivatives.copyTo(grad);

@@ -1319,6 +1319,58 @@ void testLargeNeighborList(ConstantPotentialForce::ConstantPotentialMethod metho
     }
 }
 
+void testManyIterations(ConstantPotentialForce::ConstantPotentialMethod method, bool usePreconditioner) {
+    // A point charge above a flat electrode.  Starting from zero charges, the
+    // conjugate gradient method needs more than 32 iterations for this system,
+    // so the periodic recomputation of the gradient is exercised.
+
+    if (method != ConstantPotentialForce::CG) {
+        return;
+    }
+
+    const int n = 16;
+    const double spacing = 0.3;
+
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(n * spacing, 0, 0), Vec3(0, n * spacing, 0), Vec3(0, 0, 3));
+    ConstantPotentialForce* force = new ConstantPotentialForce();
+    vector<Vec3> positions;
+    set<int> electrodeParticles;
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            electrodeParticles.insert(system.addParticle(0));
+            force->addParticle(0);
+            positions.push_back(Vec3(i * spacing, j * spacing, 1));
+        }
+    }
+    system.addParticle(0);
+    force->addParticle(1);
+    positions.push_back(Vec3(0.1, 0.2, 1.3));
+    force->addElectrode(electrodeParticles, 0, 0.2, 0);
+    force->setCutoffDistance(1);
+    force->setUseChargeConstraint(true);
+    force->setUsePreconditioner(usePreconditioner);
+    system.addForce(force);
+
+    // The matrix method provides the reference charges.
+    vector<double> refCharges, testCharges;
+    force->setConstantPotentialMethod(ConstantPotentialForce::Matrix);
+    VerletIntegrator refIntegrator(0.001);
+    Context refContext(system, refIntegrator, platform);
+    refContext.setPositions(positions);
+    force->getCharges(refContext, refCharges);
+
+    force->setConstantPotentialMethod(method);
+    VerletIntegrator testIntegrator(0.001);
+    Context testContext(system, testIntegrator, platform);
+    testContext.setPositions(positions);
+    force->getCharges(testContext, testCharges);
+
+    for (int i = 0; i < system.getNumParticles(); i++) {
+        ASSERT_EQUAL_TOL(refCharges[i], testCharges[i], TOL);
+    }
+}
+
 void platformInitialize();
 void runPlatformTests(ConstantPotentialForce::ConstantPotentialMethod method, bool usePreconditioner);
 
@@ -1330,6 +1382,7 @@ void runMethodDependentTests(ConstantPotentialForce::ConstantPotentialMethod met
     testReferenceCharges(false, method, usePreconditioner); // External field
     testReferenceCharges(true, method, usePreconditioner);  // Thomas-Fermi
     testChargeUpdate(method, usePreconditioner);
+    testManyIterations(method, usePreconditioner);
     runPlatformTests(method, usePreconditioner);
 }
 
