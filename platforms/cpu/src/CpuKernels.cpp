@@ -756,12 +756,16 @@ void CpuCalcNonbondedForceKernel::copyParametersToContext(ContextImpl& context, 
         int particle1, particle2;
         double chargeProd, sigma, epsilon;
         force.getExceptionParameters(i, particle1, particle2, chargeProd, sigma, epsilon);
-        if (nb14Index.find(i) == nb14Index.end()) {
+        auto index = nb14Index.find(i);
+        if (index == nb14Index.end()) {
             if (chargeProd != 0.0 || epsilon != 0.0 || exceptionsWithOffsets.find(i) != exceptionsWithOffsets.end())
                 throw OpenMMException("updateParametersInContext: The set of non-excluded exceptions has changed");
         }
-        else
+        else {
+            if (particle1 != bonded14IndexArray[index->second][0] || particle2 != bonded14IndexArray[index->second][1])
+                throw OpenMMException("updateParametersInContext: The set of non-excluded exceptions has changed");
             nb14s.push_back(i);
+        }
     }
     if (nb14s.size() != num14)
         throw OpenMMException("updateParametersInContext: The number of non-excluded exceptions has changed");
@@ -773,8 +777,6 @@ void CpuCalcNonbondedForceKernel::copyParametersToContext(ContextImpl& context, 
     for (int i = 0; i < num14; ++i) {
         int particle1, particle2;
         force.getExceptionParameters(nb14s[i], particle1, particle2, baseExceptionParams[i][0], baseExceptionParams[i][1], baseExceptionParams[i][2]);
-        bonded14IndexArray[i][0] = particle1;
-        bonded14IndexArray[i][1] = particle2;
     }
     particleParamOffsets.clear();
     exceptionParamOffsets.clear();

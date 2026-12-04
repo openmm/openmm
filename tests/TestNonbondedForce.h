@@ -800,9 +800,23 @@ void testChangingSubsetOfParameters() {
     }
     ASSERT(thrown);
 
-    // Neither is adding an exception.
+    // Neither is changing the particles of a non-excluded exception.
 
     nonbonded->setExceptionParameters(1, 2, 3, 0.0, 0.15, 0.0);
+    nonbonded->updateParametersInContext(context);
+    nonbonded->setExceptionParameters(0, 0, 3, -0.5, 0.15, 0.05);
+    thrown = false;
+    try {
+        nonbonded->updateParametersInContext(context);
+    }
+    catch (const OpenMMException& exception) {
+        thrown = true;
+    }
+    ASSERT(thrown);
+
+    // Nor is adding an exception.
+
+    nonbonded->setExceptionParameters(0, 0, 1, -0.5, 0.15, 0.05);
     nonbonded->updateParametersInContext(context);
     nonbonded->addException(0, 5, 0.1, 0.2, 0.1);
     thrown = false;
