@@ -28,7 +28,7 @@ class TestExpandedEnsembleSampler(unittest.TestCase):
             # Run for a while and record the states and energies.
 
             energies = [[] for _ in range(len(states))]
-            iterations = 20000
+            iterations = 25000
             for i in range(iterations):
                 sampler.step(10)
                 energies[sampler.currentStateIndex].append(simulation.context.getState(energy=True).getPotentialEnergy())
@@ -64,7 +64,7 @@ class TestExpandedEnsembleSampler(unittest.TestCase):
             # Run for a while and record the states and displacements.
 
             r2 = [[] for _ in range(len(states))]
-            iterations = 20000
+            iterations = 25000
             for i in range(iterations):
                 sampler.step(10)
                 x = simulation.context.getState(positions=True).getPositions()[0][0]

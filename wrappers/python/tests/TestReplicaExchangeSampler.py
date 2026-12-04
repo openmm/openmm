@@ -35,7 +35,7 @@ class TestReplicaExchangeSampler(unittest.TestCase):
             repex.reporters.append(recordEnergies)
             for i in range(len(states)):
                 repex.simulateReplica(i, 100)
-            steps = 1000
+            steps = 1200
             repex.simulate(steps)
             self.assertTrue(exchanged)
             for i, e in enumerate(energies):
@@ -74,7 +74,7 @@ class TestReplicaExchangeSampler(unittest.TestCase):
                 repex.reporters.append(ReplicaExchangeReporter(directory, 1, repex, energy=True))
                 for i in range(len(states)):
                     repex.simulateReplica(i, 100)
-                steps = 2000
+                steps = 2400
                 repex.simulate(steps)
                 self.assertTrue(exchanged)
                 expected = 0.5*integrator.getTemperature()*MOLAR_GAS_CONSTANT_R

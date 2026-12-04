@@ -277,8 +277,8 @@ void testMolecularGas(bool rigid) {
         system.addParticle(1.0);
         system.addParticle(1.0);
         Vec3 pos(initialLength*genrand_real2(sfmt), 0.5*initialLength*genrand_real2(sfmt), 2*initialLength*genrand_real2(sfmt));
-        bonds->addBond(positions.size(), positions.size()+1, 0.1, 1.0);
-        bonds->addBond(positions.size(), positions.size()+2, 0.1, 1.0);
+        bonds->addBond(positions.size(), positions.size()+1, 0.1, 1000.0);
+        bonds->addBond(positions.size(), positions.size()+2, 0.1, 1000.0);
         positions.push_back(pos);
         positions.push_back(pos+Vec3(0.1, 0.0, 0.0));
         positions.push_back(pos+Vec3(0.0, 0.1, 0.0));
@@ -578,7 +578,7 @@ void testLJPressure() {
     const int gridSize = 8;
     const int frequency = 10;
     const int steps = 1000;
-    const double spacing = 1.2;
+    const double spacing = 1.21;
     const double temp = 150.0;
     const double pressure = 10.0;
 
@@ -605,7 +605,7 @@ void testLJPressure() {
 
     // Simulate it and see if the average instantaneous pressure matches the heat bath pressure.
 
-    LangevinIntegrator integrator(temp, 1.0, 0.01);
+    LangevinIntegrator integrator(temp, 1.0, 0.005);
     Context context(system, integrator, platform);
     context.setPositions(positions);
     integrator.step(1000);
