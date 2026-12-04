@@ -15,11 +15,11 @@
 SET(OPENMM_BUILD_CPU_TESTS TRUE CACHE BOOL "Whether to build CPU platform test cases")
 MARK_AS_ADVANCED(OPENMM_BUILD_CPU_TESTS)
 IF(BUILD_TESTING AND OPENMM_BUILD_CPU_TESTS)
-    SUBDIRS(tests)
+    ADD_SUBDIRECTORY(tests)
 ENDIF(BUILD_TESTING AND OPENMM_BUILD_CPU_TESTS)
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_SOURCE_SUBDIRS .)
 
 IF(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -98,8 +98,8 @@ FILE(GLOB CORE_HEADERS include/*.h)
 INSTALL_FILES(/include/openmm/cpu FILES ${CORE_HEADERS})
 
 IF(OPENMM_BUILD_SHARED_LIB)
-    SUBDIRS (sharedTarget)
+    ADD_SUBDIRECTORY (sharedTarget)
 ENDIF(OPENMM_BUILD_SHARED_LIB)
 IF(OPENMM_BUILD_STATIC_LIB)
-    SUBDIRS (staticTarget)
+    ADD_SUBDIRECTORY (staticTarget)
 ENDIF(OPENMM_BUILD_STATIC_LIB)
