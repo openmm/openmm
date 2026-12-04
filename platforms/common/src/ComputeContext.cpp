@@ -423,19 +423,42 @@ void ComputeContext::findMoleculeGroups() {
             molecules[i].atoms = atomIndices[i];
             molecules[i].groups.resize(forces.size());
         }
+
+        // Each molecule's constraints and particle groups are sorted by the particles they involve, so that the
+        // comparison below does not depend on the order in which they were added to the System or Force.
+
+        vector<pair<int, int> > constraintParticles(system.getNumConstraints());
         for (int i = 0; i < system.getNumConstraints(); i++) {
             int particle1, particle2;
             double distance;
             system.getConstraintParameters(i, particle1, particle2, distance);
+            constraintParticles[i] = make_pair(particle1, particle2);
             molecules[atomMolecule[particle1]].constraints.push_back(i);
         }
+        for (Molecule& mol : molecules)
+            sort(mol.constraints.begin(), mol.constraints.end(), [&] (int c1, int c2) {
+                return make_pair(constraintParticles[c1], c1) < make_pair(constraintParticles[c2], c2);
+            });
         for (int i = 0; i < (int) forces.size(); i++) {
-            vector<int> particles;
-            for (int j = 0; j < forces[i]->getNumParticleGroups(); j++) {
+            int numGroups = forces[i]->getNumParticleGroups();
+            vector<int> particles, groupStart(numGroups+1, 0), groupParticles;
+            for (int j = 0; j < numGroups; j++) {
                 forces[i]->getParticlesInGroup(j, particles);
+                groupParticles.insert(groupParticles.end(), particles.begin(), particles.end());
+                groupStart[j+1] = groupParticles.size();
                 if (particles.size() > 0)
                     molecules[atomMolecule[particles[0]]].groups[i].push_back(j);
             }
+            for (Molecule& mol : molecules)
+                sort(mol.groups[i].begin(), mol.groups[i].end(), [&] (int g1, int g2) {
+                    auto begin1 = groupParticles.begin()+groupStart[g1], end1 = groupParticles.begin()+groupStart[g1+1];
+                    auto begin2 = groupParticles.begin()+groupStart[g2], end2 = groupParticles.begin()+groupStart[g2+1];
+                    if (lexicographical_compare(begin1, end1, begin2, end2))
+                        return true;
+                    if (lexicographical_compare(begin2, end2, begin1, end1))
+                        return false;
+                    return g1 < g2;
+                });
         }
     }
 
