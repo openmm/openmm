@@ -167,10 +167,16 @@ public:
         int dIndexY = int(maxDistance / voxelSizeY) + 1;
         int dIndexZ = int(maxDistance / voxelSizeZ) + 1;
         VoxelIndex centerVoxelIndex = getVoxelIndex(locationI);
+
+        // In a small periodic box, a search window can be wider than the box.  The same voxel is then
+        // reached through more than one periodic image, and each image shifts the windows inside it
+        // differently in a triclinic box, so all of them must be searched.  compPairDistanceSquared()
+        // already finds the nearest image, so we only need to make sure no voxel gets searched twice.
+
+        bool windowsCanWrap = usePeriodic && (2*dIndexZ+1 > nz || 2*dIndexY+2 > ny || 2*dIndexX+2 > nx);
+        set<VoxelIndex> searchedVoxels;
         int minz = centerVoxelIndex.z-dIndexZ;
         int maxz = centerVoxelIndex.z+dIndexZ;
-        if (usePeriodic)
-            maxz = min(maxz, minz+nz-1);
         for (int z = minz; z <= maxz; ++z)
         {
             int boxz = (int) floor((float) z/nz);
@@ -180,7 +186,6 @@ public:
                 double yoffset = boxz*periodicBoxVectors[2][1]/voxelSizeY;
                 miny -= (int) ceil(yoffset);
                 maxy -= (int) floor(yoffset);
-                maxy = min(maxy, miny+ny-1);
             }
             for (int y = miny; y <= maxy; ++y)
             {
@@ -191,15 +196,19 @@ public:
                     double xoffset = (boxy*periodicBoxVectors[1][0]+boxz*periodicBoxVectors[2][0])/voxelSizeX;
                     minx -= (int) ceil(xoffset);
                     maxx -= (int) floor(xoffset);
-                    maxx = min(maxx, minx+nx-1);
                 }
                 for (int x = minx; x <= maxx; ++x)
                 {
                     VoxelIndex voxelIndex(x, y, z);
                     if (usePeriodic) {
-                        voxelIndex.x = (x+nx)%nx;
-                        voxelIndex.y = (y+ny)%ny;
-                        voxelIndex.z = (z+nz)%nz;
+                        // A shifted window can start more than a box width below zero, so make sure
+                        // the index never comes out negative.
+
+                        voxelIndex.x = ((x%nx)+nx)%nx;
+                        voxelIndex.y = ((y%ny)+ny)%ny;
+                        voxelIndex.z = ((z%nz)+nz)%nz;
+                        if (windowsCanWrap && !searchedVoxels.insert(voxelIndex).second)
+                            continue; // already searched through another image
                     }
                     const map<VoxelIndex, Voxel>::const_iterator voxelEntry = voxelMap.find(voxelIndex);
                     if (voxelEntry == voxelMap.end()) continue; // no such voxel; skip
