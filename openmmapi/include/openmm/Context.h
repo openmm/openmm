@@ -212,18 +212,9 @@ public:
      *
      * The tolerance is specified as a fraction of the constrained distance.  For example, a value of 1e-5
      * means each constrained distance will be accurate to within 1e-5 times that distance.  It is a minimum
-     * requirement: constraints will be satisfied to <i>at least</i> the specified tolerance, but they may be
-     * satisfied more tightly.
-     *
-     * The constraint algorithm that is used is platform-dependent, and not all Platforms use the same
-     * algorithm everywhere.  The effect of the tolerance is therefore intentionally left undefined in some
-     * cases, such as when the analytic SETTLE algorithm is used to constrain a water molecule.  Constraints
-     * may be satisfied more tightly than requested, but no promise is made about when or if that will happen.
-     *
-     * This method uses only the current positions.  It therefore should not be used to apply position
-     * constraints during a position update step in an integrator: a RATTLE-like position constraint requires
-     * the positions both before and after the unconstrained position update.  Use a CustomIntegrator to
-     * apply position constraints as part of a position update instead.
+     * requirement: constraints will be satisfied to <i>at least</i> the specified tolerance.  They may be
+     * satisfied more tightly depending on the algorithms used by a particular platform, but you should not
+     * rely on this.
      *
      * @param tol    the distance tolerance within which constraints must be satisfied, specified as a
      *               fraction of the constrained distance.
