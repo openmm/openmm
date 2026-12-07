@@ -201,7 +201,7 @@ class TestExpandedEnsembleSampler(unittest.TestCase):
         integrator = LangevinIntegrator(300*kelvin, 10/picosecond, 0.01*picosecond)
         simulation = Simulation(Topology(), system, integrator, Platform.getPlatform('Reference'))
         simulation.context.setPositions(positions)
-        sampler = ExpandedEnsembleSampler(states, simulation, 10)
+        sampler = ExpandedEnsembleSampler(states, simulation, 15)
 
         # Run for a little while to let the weights stabilize.
 
@@ -212,7 +212,7 @@ class TestExpandedEnsembleSampler(unittest.TestCase):
         energies = [[] for _ in range(len(states))]
         iterations = 25000
         for i in range(iterations):
-            sampler.step(10)
+            sampler.step(15)
             energies[sampler.currentStateIndex].append(simulation.context.getState(energy=True).getPotentialEnergy())
 
         # Check the first and last states to see if the average energies are correct.
