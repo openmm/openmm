@@ -1067,6 +1067,9 @@ void CommonCalcConstantPotentialForceKernel::copyParametersToContext(ContextImpl
             }
         }
         else {
+            if (make_pair(particle1, particle2) != exclusions[i]) {
+                throw OpenMMException("updateParametersInContext: The set of non-excluded exceptions has changed");
+            }
             checkExceptions.push_back(i);
         }
     }
