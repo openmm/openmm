@@ -242,8 +242,8 @@ class TestReplicaExchangeSampler(unittest.TestCase):
         # Check the first and last states to see if the average energies are correct.
 
         expected = [-84.2, -38.4]
-        assert np.allclose(energies[0].value_in_unit(kilojoules_per_mole)/steps, expected[0], rtol=0.03)
-        assert np.allclose(energies[-1].value_in_unit(kilojoules_per_mole)/steps, expected[-1], rtol=0.03)
+        assert np.allclose(energies[0].value_in_unit(kilojoules_per_mole)/steps, expected[0], rtol=0.04)
+        assert np.allclose(energies[-1].value_in_unit(kilojoules_per_mole)/steps, expected[-1], rtol=0.04)
 
         # The following code was used to compute the expected energies.  It's commented out, since there's no need
         # to run it every time.

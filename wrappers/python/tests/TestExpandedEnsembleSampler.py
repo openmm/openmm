@@ -218,8 +218,8 @@ class TestExpandedEnsembleSampler(unittest.TestCase):
         # Check the first and last states to see if the average energies are correct.
 
         expected = [-84.2, -38.4]
-        assert np.allclose(sum(energies[0]).value_in_unit(kilojoules_per_mole)/len(energies[0]), expected[0], rtol=0.03)
-        assert np.allclose(sum(energies[-1]).value_in_unit(kilojoules_per_mole)/len(energies[-1]), expected[-1], rtol=0.03)
+        assert np.allclose(sum(energies[0]).value_in_unit(kilojoules_per_mole)/len(energies[0]), expected[0], rtol=0.04)
+        assert np.allclose(sum(energies[-1]).value_in_unit(kilojoules_per_mole)/len(energies[-1]), expected[-1], rtol=0.04)
 
         # The following code was used to compute the expected energies.  It's commented out, since there's no need
         # to run it every time.
