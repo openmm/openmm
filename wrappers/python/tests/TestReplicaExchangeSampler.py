@@ -199,3 +199,64 @@ class TestReplicaExchangeSampler(unittest.TestCase):
             del sampler
             del simulation
             del integrator
+
+    def testBarostat(self):
+        """Test a replica exchange simulation involving a barostat."""
+        gridSize = 3
+        system = System()
+        nonbonded = NonbondedForce()
+        nonbonded.setNonbondedMethod(NonbondedForce.CutoffPeriodic)
+        system.addForce(nonbonded)
+        positions = []
+        spacing = 1.2
+        system.setDefaultPeriodicBoxVectors(Vec3(gridSize*spacing, 0, 0), Vec3(0, gridSize*spacing, 0), Vec3(0, 0, gridSize*spacing))
+        for i in range(gridSize):
+            for j in range(gridSize):
+                for k in range(gridSize):
+                    system.addParticle(1.0)
+                    nonbonded.addParticle(0.0, 1.0, 1.0)
+                    positions.append(Vec3(spacing*i, spacing*j, spacing*k))
+        pressure = 10.0
+        tension = -10.0
+        frequency = 10
+        barostat = MonteCarloMembraneBarostat(pressure, tension, 150.0, MonteCarloMembraneBarostat.XYIsotropic, MonteCarloMembraneBarostat.ZFixed, frequency)
+        system.addForce(barostat)
+        states = [{'temperature':t*kelvin} for t in np.geomspace(150.0, 300.0, 5)]
+        integrator = LangevinIntegrator(300*kelvin, 10/picosecond, 0.01*picosecond)
+        simulation = Simulation(Topology(), system, integrator, Platform.getPlatform('Reference'))
+        simulation.context.setPositions(positions)
+        repex = ReplicaExchangeSampler(states, simulation, 20)
+        energies = [0.0*kilojoules_per_mole]*len(states)
+
+        def recordEnergies(repex):
+            for i in range(len(states)):
+                simulation.context.setState(repex.replicaConformation[i])
+                energies[repex.replicaStateIndex[i]] += simulation.context.getState(energy=True).getPotentialEnergy()
+
+        repex.reporters.append(recordEnergies)
+        for i in range(len(states)):
+            repex.simulateReplica(i, 2500)
+        steps = 2000
+        repex.simulate(steps)
+
+        # Check the first and last states to see if the average energies are correct.
+
+        expected = [-84.2, -38.4]
+        assert np.allclose(energies[0].value_in_unit(kilojoules_per_mole)/steps, expected[0], rtol=0.03)
+        assert np.allclose(energies[-1].value_in_unit(kilojoules_per_mole)/steps, expected[-1], rtol=0.03)
+
+        # The following code was used to compute the expected energies.  It's commented out, since there's no need
+        # to run it every time.
+
+        # for temp in [150, 300]:
+        #     integrator = LangevinIntegrator(temp*kelvin, 10/picosecond, 0.01*picosecond)
+        #     barostat.setDefaultTemperature(temp*kelvin)
+        #     context = Context(system, integrator, Platform.getPlatform('Reference'))
+        #     context.setPositions(positions)
+        #     context.setVelocitiesToTemperature(temp)
+        #     integrator.step(5000)
+        #     energy = []
+        #     for i in range(10000):
+        #         integrator.step(20)
+        #         energy.append(context.getState(energy=True).getPotentialEnergy())
+        #     print(temp, sum(energy)/len(energy))

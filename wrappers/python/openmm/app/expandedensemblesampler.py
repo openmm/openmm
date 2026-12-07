@@ -300,7 +300,8 @@ class ExpandedEnsembleSampler(object):
             kT = [unit.MOLAR_GAS_CONSTANT_R*self.simulation.integrator.getTemperature()]*len(self.states)
         else:
             kT = self._kT
-        reducedEnergy = [energies[i]/kT[i] for i in range(len(self._weights))]
+        box = self.simulation.context.getState().getPeriodicBoxVectors()
+        reducedEnergy = [self._sampler.computeReducedPotential(i, energies[i], kT[i], box) for i in range(len(self._weights))]
         logProbability = [(self._weights[i]-reducedEnergy[i]) for i in range(len(self._weights))]
         maxLogProb = max(logProbability)
         offset = maxLogProb + math.log(sum(math.exp(x-maxLogProb) for x in logProbability))

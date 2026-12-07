@@ -28,7 +28,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 
 import openmm
-from openmm.unit import kilojoules_per_mole
+from openmm import unit
 
 """This is a utility for internal use by algorithms that perform multistate sampling.  Given the definitions of a set of
 states, it can put a context into any state and efficiently evaluate the potential energies of states.
@@ -155,6 +155,19 @@ class MultistateSampler(object):
                     self.groups_of_groups[i].append(group_of_groups)
                     all_groups.remove(first)
 
+        # If the System includes a barostat, the reduced energy includes a term for pressure.  Record the names of
+        # relevant context parameters.
+
+        self._pressure_parameters = []
+        self._surface_tension_parameter = None
+        for force in context.getSystem().getForces():
+            if 'Barostat' in str(force):
+                for param in ['Pressure', 'PressureX', 'PressureY', 'PressureZ']:
+                    if hasattr(type(force), param):
+                        self._pressure_parameters = [force.__getattribute__(param)()]
+                    if hasattr(type(force), 'SurfaceTension'):
+                        self._surface_tension_parameter = force.SurfaceTension()
+
     def applyState(self, index: int):
         """Modify the Context to match one of the states.
 
@@ -190,7 +203,7 @@ class MultistateSampler(object):
         if self.groups is None:
             return self.context.getState(energy=True).getPotentialEnergy()
         weights = set(self.groups[index].values())
-        energy = 0*kilojoules_per_mole
+        energy = 0*unit.kilojoules_per_mole
         for weight in weights:
             groups = set(g for g, w in self.groups[index].items() if w == weight)
             energy += weight*self.context.getState(energy=True, groups=groups).getPotentialEnergy()
@@ -209,7 +222,7 @@ class MultistateSampler(object):
         -------
         an array containing the potential energies of all states in the order they appear in self.states
         """
-        energies = [0 for _ in self.states]*kilojoules_per_mole
+        energies = [0 for _ in self.states]*unit.kilojoules_per_mole
         for i, subset in enumerate(self.subsets):
             if self.groups is None:
                 # States don't depend on force groups, so we can just evaluate the energy of one state.
@@ -241,6 +254,41 @@ class MultistateSampler(object):
         an array containing the shifted potential energies of all states in the order they appear in self.states
         """
         if len(self.subsets) == 1 and self.groups is None:
-            return [0]*len(self.states)*kilojoules_per_mole
+            return [0]*len(self.states)*unit.kilojoules_per_mole
         energies = self.computeAllEnergies()
         return [e-energies[0] for e in energies]
+
+    def computeReducedPotential(self, index: int, energy: unit.Quantity, kT: unit.Quantity, box_vectors: list):
+        """Given the potential energy for a state, compute its reduced potential.  This is the enthalpy divided by kT.
+
+        Parameters
+        ----------
+        index: int
+            the index of the state in self.states
+        energy: Quantity
+            the potential energy of the system in the specified state
+        kT: Quantity
+            the temperature of the state times Boltzmann's constant
+        box_vectors: list
+            the periodic box vectors of the system
+
+        Returns
+        -------
+        the reduced potential of the state
+        """
+        def paramValue(name):
+            if name in self.states[index]:
+                return self.states[index][name]
+            return self.context.getParameter(name)
+
+        if len(self._pressure_parameters) > 0:
+            pressure = unit.sum([paramValue(p) for p in self._pressure_parameters])/len(self._pressure_parameters)
+            if not isinstance(pressure, unit.Quantity):
+                pressure = pressure*unit.bar
+            energy += pressure*box_vectors[0][0]*box_vectors[1][1]*box_vectors[2][2]/unit.item
+        if self._surface_tension_parameter is not None:
+            tension = paramValue(self._surface_tension_parameter)
+            if not isinstance(tension, unit.Quantity):
+                tension = tension*unit.bar*unit.nanometer
+            energy -= tension*box_vectors[0][0]*box_vectors[1][1]/unit.item
+        return energy/kT
