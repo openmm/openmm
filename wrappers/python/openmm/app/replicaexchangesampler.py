@@ -267,11 +267,18 @@ class ReplicaExchangeSampler(object):
 
             # Compute the probability of exchanging their states.
 
+            boxi = self.replicaConformation[i].getPeriodicBoxVectors()
+            boxj = self.replicaConformation[j].getPeriodicBoxVectors()
             if self._kT is None:
-                kT = unit.MOLAR_GAS_CONSTANT_R*self.simulation.integrator.getTemperature()
-                exponent = (self.replicaStateEnergy[i][si]-self.replicaStateEnergy[i][sj]+self.replicaStateEnergy[j][sj]-self.replicaStateEnergy[j][si])/kT
+                kTi = kTj = unit.MOLAR_GAS_CONSTANT_R*self.simulation.integrator.getTemperature()
             else:
-                exponent = (self.replicaStateEnergy[i][si]-self.replicaStateEnergy[j][si])/self._kT[si] + (self.replicaStateEnergy[j][sj]-self.replicaStateEnergy[i][sj])/self._kT[sj]
+                kTi = self._kT[si]
+                kTj = self._kT[sj]
+            u1 = self._sampler.computeReducedPotential(si, self.replicaStateEnergy[i][si], kTi, boxi)
+            u2 = self._sampler.computeReducedPotential(sj, self.replicaStateEnergy[i][sj], kTj, boxi)
+            u3 = self._sampler.computeReducedPotential(sj, self.replicaStateEnergy[j][sj], kTj, boxj)
+            u4 = self._sampler.computeReducedPotential(si, self.replicaStateEnergy[j][si], kTi, boxj)
+            exponent = u1-u2+u3-u4
             prob = min(1.0, math.exp(exponent))
             if random.random() <= prob:
                 # Accept the exchange.
