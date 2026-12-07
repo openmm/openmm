@@ -689,8 +689,8 @@ def readAmberSystem(topology, prmtop_filename=None, prmtop_loader=None, shake=No
       solventDielectric (float) - The solvent dielectric constant to use in the implicit solvent model (default: 78.5)
       implicitSolventKappa (float) - The Debye screening parameter corresponding to implicit solvent ionic strength
       nonbondedCutoff (float) - if specified, will set nonbondedCutoff (default: None)
-      scnb (float) - 1-4 Lennard-Jones scaling factor (default: taken from prmtop or 1.2 if not present there)
-      scee (float) - 1-4 electrostatics scaling factor (default: taken from prmtop or 2.0 if not present there)
+      scnb (float) - 1-4 Lennard-Jones scaling factor (default: taken from prmtop or 2.0 if not present there)
+      scee (float) - 1-4 electrostatics scaling factor (default: taken from prmtop or 1.2 if not present there)
       mm - if specified, this module will be used in place of pyopenmm (default: None)
       verbose (boolean) - if True, print out information on progress (default: False)
       flexibleConstraints (boolean) - if True, flexible bonds will be added in addition to constrained bonds
