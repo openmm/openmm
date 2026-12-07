@@ -210,7 +210,14 @@ public:
      * Update the positions of particles so that all distance constraints are satisfied.  This also recomputes
      * the locations of all virtual sites.
      *
-     * @param tol    the distance tolerance within which constraints must be satisfied.
+     * The tolerance is specified as a fraction of the constrained distance.  For example, a value of 1e-5
+     * means each constrained distance will be accurate to within 1e-5 times that distance.  It is a minimum
+     * requirement: constraints will be satisfied to <i>at least</i> the specified tolerance.  They may be
+     * satisfied more tightly depending on the algorithms used by a particular platform, but you should not
+     * rely on this.
+     *
+     * @param tol    the distance tolerance within which constraints must be satisfied, specified as a
+     *               fraction of the constrained distance.
      */
     void applyConstraints(double tol);
     /**
