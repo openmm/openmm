@@ -1079,12 +1079,16 @@ void CpuCalcConstantPotentialForceKernel::copyParametersToContext(ContextImpl& c
         int particle1, particle2;
         double chargeProd;
         force.getExceptionParameters(i, particle1, particle2, chargeProd);
-        if (nb14Index.find(i) == nb14Index.end()) {
+        auto index = nb14Index.find(i);
+        if (index == nb14Index.end()) {
             if (chargeProd != 0.0) {
                 throw OpenMMException("updateParametersInContext: The set of non-excluded exceptions has changed");
             }
         }
         else {
+            if (particle1 != bonded14IndexArray[index->second][0] || particle2 != bonded14IndexArray[index->second][1]) {
+                throw OpenMMException("updateParametersInContext: The set of non-excluded exceptions has changed");
+            }
             nb14s.push_back(i);
         }
     }
@@ -1096,8 +1100,6 @@ void CpuCalcConstantPotentialForceKernel::copyParametersToContext(ContextImpl& c
     for (int i = 0; i < num14; i++) {
         int particle1, particle2;
         force.getExceptionParameters(nb14s[i], particle1, particle2, bonded14ParamArray[i][0]);
-        bonded14IndexArray[i][0] = particle1;
-        bonded14IndexArray[i][1] = particle2;
     }
 
     // Get electrode parameters.

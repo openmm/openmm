@@ -660,6 +660,28 @@ void makeTestUpdateSystem(ConstantPotentialForce::ConstantPotentialMethod method
     positions.push_back(Vec3(2, 2, 2));
 }
 
+void testUpdateExceptionParticles() {
+    // Ensures that changing the particles of a non-excluded exception is not
+    // allowed in updateParametersInContext().
+
+    System system;
+    ConstantPotentialForce* force;
+    vector<Vec3> positions;
+    VerletIntegrator integrator(0.001);
+    makeTestUpdateSystem(ConstantPotentialForce::CG, false, system, force, positions);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    force->setExceptionParameters(0, 0, 2, 1.5);
+    bool thrown = false;
+    try {
+        force->updateParametersInContext(context);
+    }
+    catch (const OpenMMException& exception) {
+        thrown = true;
+    }
+    ASSERT(thrown);
+}
+
 void testUpdate(ConstantPotentialForce::ConstantPotentialMethod method, bool usePreconditioner) {
     // Ensures that parameters can be updated and that the results match those
     // computed by a completely different system.
@@ -1326,6 +1348,7 @@ int main(int argc, char* argv[]) {
         testElectrodesDisjoint();
         testNoElectrodeExceptions();
         testElectrodeMatrixNoMass();
+        testUpdateExceptionParticles();
 
         testParallelPlateCapacitorDoubleCell();
         testParallelPlateCapacitorFiniteField();
