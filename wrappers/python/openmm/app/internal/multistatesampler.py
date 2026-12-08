@@ -164,7 +164,7 @@ class MultistateSampler(object):
             if 'Barostat' in str(force):
                 for param in ['Pressure', 'PressureX', 'PressureY', 'PressureZ']:
                     if hasattr(type(force), param):
-                        self._pressure_parameters = [force.__getattribute__(param)()]
+                        self._pressure_parameters.append(force.__getattribute__(param)())
                     if hasattr(type(force), 'SurfaceTension'):
                         self._surface_tension_parameter = force.SurfaceTension()
 
