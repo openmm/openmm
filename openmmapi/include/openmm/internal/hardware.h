@@ -96,14 +96,12 @@ static int getNumProcessors() {
     && !defined(__ARM__) && !defined(__ARM64__) && !defined(__LOONGARCH64__)
     static void cpuid(int cpuInfo[4], int infoType) {
     #ifdef __LP64__
-        __asm__ __volatile__ (
-            "cpuid":
-            "=a" (cpuInfo[0]),
-            "=b" (cpuInfo[1]),
-            "=c" (cpuInfo[2]),
-            "=d" (cpuInfo[3]) :
-            "a" (infoType)
-        );
+        int a, b, c, d;
+        __asm("cpuid" : "=a"(a),"=b"(b),"=c"(c),"=d"(d) : "a"(infoType), "c"(0) : );
+        cpuInfo[0] = a;
+        cpuInfo[1] = b;
+        cpuInfo[2] = c;
+        cpuInfo[3] = d;
     #else
         __asm__ __volatile__ (
             "pushl %%ebx\n"
