@@ -4,7 +4,7 @@
  * This is part of the OpenMM molecular simulation toolkit.                   *
  * See https://openmm.org/development.                                        *
  *                                                                            *
- * Portions copyright (c) 2013-2025 Stanford University and the Authors.      *
+ * Portions copyright (c) 2013-2026 Stanford University and the Authors.      *
  * Authors: Peter Eastman                                                     *
  * Contributors: Evan Pretti                                                  *
  *                                                                            *
@@ -84,7 +84,7 @@ static void spreadCharge(float* posq, vector<float>& grid, int gridx, int gridy,
             // Find the position relative to the nearest grid point.
 
             fvec4 pos(&posq[4*i]);
-            (pos-boxSize*floor(pos*invBoxSize)).store(posInBox);
+            blend(pos, pos-boxSize*floor(pos*invBoxSize), pos==gridSize).store(posInBox);
             fvec4 t = posInBox[0]*recipBoxVec0 + posInBox[1]*recipBoxVec1 + posInBox[2]*recipBoxVec2;
             t = (t-floor(t))*gridSize;
             ivec4 ti = t;
@@ -343,7 +343,7 @@ static void interpolateForces(float* posq, vector<float>& force, vector<float>& 
 
             fvec4 pos(&posq[4*i]);
             float posInBox[4];
-            (pos-boxSize*floor(pos*invBoxSize)).store(posInBox);
+            blend(pos, pos-boxSize*floor(pos*invBoxSize), pos==gridSize).store(posInBox);
             fvec4 t = posInBox[0]*recipBoxVec0 + posInBox[1]*recipBoxVec1 + posInBox[2]*recipBoxVec2;
             t = (t-floor(t))*gridSize;
             ivec4 ti = t;
@@ -444,7 +444,7 @@ static void interpolateChargeDerivatives(float* posq, const vector<int>& chargeI
 
             fvec4 pos(&posq[4*chargeIndices[ii]]);
             float posInBox[4];
-            (pos-boxSize*floor(pos*invBoxSize)).store(posInBox);
+            blend(pos, pos-boxSize*floor(pos*invBoxSize), pos==gridSize).store(posInBox);
             fvec4 t = posInBox[0]*recipBoxVec0 + posInBox[1]*recipBoxVec1 + posInBox[2]*recipBoxVec2;
             t = (t-floor(t))*gridSize;
             ivec4 ti = t;
