@@ -1345,6 +1345,31 @@ void testMergedRandoms() {
     }
 }
 
+/**
+ * Consecutive integration steps should use separate Gaussian draws.
+ */
+void testMergedGaussianRandomsAcrossTimeSteps() {
+    System system;
+    system.addParticle(1.0);
+    CustomIntegrator integrator(0.001);
+    integrator.setRandomNumberSeed(84217);
+    integrator.addPerDofVariable("first", 0.0);
+    integrator.addPerDofVariable("second", 0.0);
+    integrator.addPerDofVariable("work", 0.0);
+    integrator.addComputePerDof("first", "gaussian");
+    integrator.addComputePerDof("work", "work+1");
+    integrator.addComputePerDof("second", "gaussian");
+    Context context(system, integrator, platform);
+    context.setPositions({Vec3()});
+
+    vector<Vec3> lastDraw, nextDraw;
+    integrator.step(1);
+    integrator.getPerDofVariableByName("second", lastDraw);
+    integrator.step(1);
+    integrator.getPerDofVariableByName("first", nextDraw);
+    ASSERT(lastDraw[0] != nextDraw[0]);
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -1377,6 +1402,7 @@ int main(int argc, char* argv[]) {
         testSaveParameters();
         testAnalyzeComputations();
         testMergedRandoms();
+        testMergedGaussianRandomsAcrossTimeSteps();
         runPlatformTests();
     }
     catch(const exception& e) {
