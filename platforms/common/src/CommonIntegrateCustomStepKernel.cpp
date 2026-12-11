@@ -415,12 +415,14 @@ void CommonIntegrateCustomStepKernel::prepareForComputation(ContextImpl& context
                     compute << tempType<<" perDof"<<cc.intToString(i)<<" = convertToTempType3(perDofValues"<<cc.intToString(i)<<"[index]);\n";
                 int numGaussian = 0, numUniform = 0;
                 for (int j = step; j < numSteps && (j == step || merged[j]); j++) {
-                    numGaussian += numAtoms*usesVariable(expression[j][0], "gaussian");
-                    numUniform += numAtoms*usesVariable(expression[j][0], "uniform");
+                    const bool needsGaussian = usesVariable(expression[j][0], "gaussian");
+                    numGaussian += numAtoms*needsGaussian;
+                    const bool needsUniform = usesVariable(expression[j][0], "uniform");
+                    numUniform += numAtoms*needsUniform;
                     compute << "{\n";
-                    if (numGaussian > 0)
+                    if (needsGaussian)
                         compute << "float4 gaussian = gaussianValues[gaussianIndex+index];\n";
-                    if (numUniform > 0)
+                    if (needsUniform)
                         compute << "float4 uniform = uniformValues[uniformIndex+index];\n";
                     compute << createPerDofComputation(stepType[j] == CustomIntegrator::ComputePerDof ? variable[j] : "", expression[j][0], integrator, forceName[j], energyName[j], functionList, functionNames);
                     if (variable[j] == "x") {
@@ -443,9 +445,9 @@ void CommonIntegrateCustomStepKernel::prepareForComputation(ContextImpl& context
                         for (int i = 0; i < perDofValues.size(); i++)
                             compute << "perDofValues"<<cc.intToString(i)<<"[index] = make_"<<perDofType<<"(perDof"<<cc.intToString(i)<<".x, perDof"<<cc.intToString(i)<<".y, perDof"<<cc.intToString(i)<<".z, 0);\n";
                     }
-                    if (numGaussian > 0)
+                    if (needsGaussian)
                         compute << "gaussianIndex += NUM_ATOMS;\n";
-                    if (numUniform > 0)
+                    if (needsUniform)
                         compute << "uniformIndex += NUM_ATOMS;\n";
                     compute << "}\n";
                 }
