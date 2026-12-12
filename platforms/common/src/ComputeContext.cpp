@@ -334,6 +334,16 @@ public:
                     weights.push_back(site.getWeight13());
                     weights.push_back(site.getWeightCross());
                 }
+                else if (const auto* site = dynamic_cast<const LocalCoordinatesSite*>(&vsite)) {
+                    vector<double> axis;
+                    site->getOriginWeights(weights);
+                    site->getXWeights(axis);
+                    weights.insert(weights.end(), axis.begin(), axis.end());
+                    site->getYWeights(axis);
+                    weights.insert(weights.end(), axis.begin(), axis.end());
+                    for (int j = 0; j < 3; j++)
+                        weights.push_back(site->getLocalPosition()[j]);
+                }
                 else if (dynamic_cast<const SymmetrySite*>(&vsite) != NULL) {
                     // An out of plane site.
 
@@ -483,8 +493,10 @@ void ComputeContext::findMoleculeGroups() {
                     identical = false;
                 vector<int> p1, p2;
                 for (int k = 0; k < (int) mol.groups[i].size() && identical; k++) {
-                    if (!forces[i]->areGroupsIdentical(mol.groups[i][k], mol2.groups[i][k]))
+                    if (!forces[i]->areGroupsIdentical(mol.groups[i][k], mol2.groups[i][k])) {
                         identical = false;
+                        break;
+                    }
                     forces[i]->getParticlesInGroup(mol.groups[i][k], p1);
                     forces[i]->getParticlesInGroup(mol2.groups[i][k], p2);
                     for (int m = 0; m < p1.size(); m++)

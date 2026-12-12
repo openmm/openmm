@@ -674,6 +674,39 @@ void testNestedSites() {
     ASSERT_EQUAL_VEC(Vec3(1*0.25 + 2*0.75, 0, 0), state.getForces()[4], 1e-6);
 }
 
+void testLocalCoordinatesReordering(bool changeOrigin) {
+    // Place two molecules in reverse spatial order.  Their sites differ only in
+    // the origin weights or the local position, so they must not be interchanged.
+    System system;
+    NonbondedForce* nonbonded = new NonbondedForce();
+    system.addForce(nonbonded);
+    nonbonded->setNonbondedMethod(NonbondedForce::CutoffNonPeriodic);
+    vector<Vec3> positions;
+    for (int i = 0; i < 2; i++) {
+        int start = system.getNumParticles();
+        for (int j = 0; j < 4; j++) {
+            system.addParticle(j == 3 ? 0 : 1);
+            nonbonded->addParticle(0, 0.1, 0.01);
+        }
+        Vec3 origin = (i == 0 && changeOrigin ? Vec3(0, 1, 0) : Vec3(1, 0, 0));
+        Vec3 local(i == 0 && !changeOrigin ? 0.0625 : 0.03125, 0, 0);
+        system.setVirtualSite(start+3, new LocalCoordinatesSite(start, start+1, start+2,
+                origin, Vec3(-1, 1, 0), Vec3(-1, 0, 1), local));
+        Vec3 pos(3*(1-i), 0, 0);
+        positions.push_back(pos);
+        positions.push_back(pos+Vec3(0.125, 0, 0));
+        positions.push_back(pos+Vec3(0, 0.125, 0));
+        positions.push_back(pos);
+    }
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    context.computeVirtualSites();
+    State state = context.getState(State::Positions);
+    ASSERT_EQUAL_VEC(positions[0]+Vec3(changeOrigin ? 0.15625 : 0.0625, 0, 0), state.getPositions()[3], 1e-6);
+    ASSERT_EQUAL_VEC(positions[4]+Vec3(0.03125, 0, 0), state.getPositions()[7], 1e-6);
+}
+
 /**
  * Make sure that atom reordering respects virtual sites.
  */
@@ -797,6 +830,8 @@ int main(int argc, char* argv[]) {
         testConservationLaws();
         testOverlappingSites();
         testNestedSites();
+        testLocalCoordinatesReordering(false);
+        testLocalCoordinatesReordering(true);
         testReordering();
         testSymmetryP21NonOrthogonal();
         runPlatformTests();
