@@ -264,14 +264,14 @@ void CpuCalcForcesAndEnergyKernel::beginComputation(ContextImpl& context, bool i
                     if (data.isPeriodic)
                         ReferenceForce::getDeltaRPeriodic(posData[moved[i]], posData[moved[j]], boxVectors, delta);
                     else
-                        ReferenceForce::getDeltaR(posData[moved[i]], posData[moved[j]]);
+                        ReferenceForce::getDeltaR(posData[moved[i]], posData[moved[j]], delta);
                     if (delta[ReferenceForce::RIndex] < data.cutoff) {
                         // These particles should interact.  See if they are in the neighbor list.
                         
                         if (data.isPeriodic)
                             ReferenceForce::getDeltaRPeriodic(lastPositions[moved[i]], lastPositions[moved[j]], boxVectors, delta);
                         else
-                            ReferenceForce::getDeltaR(lastPositions[moved[i]], lastPositions[moved[j]]);
+                            ReferenceForce::getDeltaR(lastPositions[moved[i]], lastPositions[moved[j]], delta);
                         if (delta[ReferenceForce::RIndex] > data.paddedCutoff) {
                             needRecompute = true;
                             break;
