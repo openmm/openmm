@@ -67,6 +67,12 @@ CudaNonbondedUtilities::CudaNonbondedUtilities(CudaContext& context) : context(c
     CHECK_RESULT(cuEventCreate(&downloadCountEvent, context.getEventFlags()));
     CHECK_RESULT(cuMemHostAlloc((void**) &pinnedCountBuffer, 2*sizeof(unsigned int), CU_MEMHOSTALLOC_PORTABLE));
     numForceThreadBlocks = 4*multiprocessors;
+
+    // computeNonbonded gives each warp a fixed range of tiles.  Using more thread blocks than can run at once lets
+    // the GPU balance the load, because a block that finishes early is replaced by a new one.  Other kernels that
+    // launch with getNumForceThreadBlocks() keep the smaller grid.
+
+    numInteractionThreadBlocks = 6*multiprocessors;
     forceThreadBlockSize = (context.getComputeCapability() < 2.0 ? 128 : 256);
     
     // When building the neighbor list, we can optionally use large blocks (1024 atoms) to
@@ -430,7 +436,7 @@ void CudaNonbondedUtilities::computeInteractions(int forceGroups, bool includeFo
             kernel = createInteractionKernel(kernels.source, parameters, arguments, true, true, forceGroups, includeForces, includeEnergy);
         if (!hasInitializedParams)
             initParamArgs();
-        context.executeKernel(kernel, &forceArgs[0], numForceThreadBlocks*forceThreadBlockSize, forceThreadBlockSize);
+        context.executeKernel(kernel, &forceArgs[0], numInteractionThreadBlocks*forceThreadBlockSize, forceThreadBlockSize);
     }
     if (useNeighborList && numBlocks > 0) {
         cuEventSynchronize(downloadCountEvent);
@@ -652,28 +658,47 @@ CUfunction CudaNonbondedUtilities::createInteractionKernel(const string& source,
                 saveDerivs<<"energyParamDerivs[GLOBAL_ID*"<<numDerivs<<"+"<<index<<"] += energyParamDeriv"<<i<<";\n";
     replacements["SAVE_DERIVATIVES"] = saveDerivs.str();
 
-    stringstream shuffleWarpData;
-    shuffleWarpData << "shflPosq.x = real_shfl(shflPosq.x, tgx+1);\n";
-    shuffleWarpData << "shflPosq.y = real_shfl(shflPosq.y, tgx+1);\n";
-    shuffleWarpData << "shflPosq.z = real_shfl(shflPosq.z, tgx+1);\n";
-    shuffleWarpData << "shflPosq.w = real_shfl(shflPosq.w, tgx+1);\n";
-    shuffleWarpData << "shflForce.x = real_shfl(shflForce.x, tgx+1);\n";
-    shuffleWarpData << "shflForce.y = real_shfl(shflForce.y, tgx+1);\n";
-    shuffleWarpData << "shflForce.z = real_shfl(shflForce.z, tgx+1);\n";
-    for (const ComputeParameterInfo& param : params) {
-        if (param.getNumComponents() == 1)
-            shuffleWarpData<<"shfl"<<param.getName()<<"=real_shfl(shfl"<<param.getName()<<", tgx+1);\n";
-        else {
-            for (int j = 0; j < param.getNumComponents(); j++) {
-                // looks something like shflsigmaEpsilon.x = real_shfl(shflsigmaEpsilon.x,tgx+1);
-                shuffleWarpData<<"shfl"<<param.getName()
-                    <<"."<<suffixes[j]<<"=real_shfl(shfl"
-                    <<param.getName()<<"."<<suffixes[j]
-                    <<", tgx+1);\n";
+    // Rotate the atom j data by one thread.  Off-diagonal exclusion tiles rotate it across the whole warp, and
+    // tiles without exclusions rotate it within each half warp.
+
+    const pair<string, string> shuffleMacros[] = {{"SHUFFLE_WARP_DATA", "tgx+1"}, {"SHUFFLE_HALF_WARP_DATA", "srcLane"}};
+    for (const pair<string, string>& macro : shuffleMacros) {
+        const string& srcLane = macro.second;
+        stringstream shuffleWarpData;
+        shuffleWarpData << "shflPosq.x = real_shfl(shflPosq.x, " << srcLane << ");\n";
+        shuffleWarpData << "shflPosq.y = real_shfl(shflPosq.y, " << srcLane << ");\n";
+        shuffleWarpData << "shflPosq.z = real_shfl(shflPosq.z, " << srcLane << ");\n";
+        shuffleWarpData << "shflPosq.w = real_shfl(shflPosq.w, " << srcLane << ");\n";
+        shuffleWarpData << "shflForce.x = real_shfl(shflForce.x, " << srcLane << ");\n";
+        shuffleWarpData << "shflForce.y = real_shfl(shflForce.y, " << srcLane << ");\n";
+        shuffleWarpData << "shflForce.z = real_shfl(shflForce.z, " << srcLane << ");\n";
+        for (const ComputeParameterInfo& param : params) {
+            if (param.getNumComponents() == 1)
+                shuffleWarpData<<"shfl"<<param.getName()<<"=real_shfl(shfl"<<param.getName()<<", "<<srcLane<<");\n";
+            else {
+                for (int j = 0; j < param.getNumComponents(); j++) {
+                    // looks something like shflsigmaEpsilon.x = real_shfl(shflsigmaEpsilon.x,tgx+1);
+                    shuffleWarpData<<"shfl"<<param.getName()
+                        <<"."<<suffixes[j]<<"=real_shfl(shfl"
+                        <<param.getName()<<"."<<suffixes[j]
+                        <<", "<<srcLane<<");\n";
+                }
             }
         }
+        replacements[macro.first] = shuffleWarpData.str();
     }
-    replacements["SHUFFLE_WARP_DATA"] = shuffleWarpData.str();
+
+    // Part 3. Defines for tiles without exclusions, where each thread holds two atoms from block x.
+
+    stringstream load1Pair;
+    for (const ComputeParameterInfo& param : params)
+        load1Pair<<param.getType()<<" "<<param.getName()<<"1Pair[2] = {global_"<<param.getName()<<"[atom1Pair[0]], global_"<<param.getName()<<"[atom1Pair[1]]};\n";
+    replacements["LOAD_ATOM1_PARAMETERS_PAIR"] = load1Pair.str();
+
+    stringstream select1;
+    for (const ComputeParameterInfo& param : params)
+        select1<<param.getType()<<" "<<param.getName()<<"1 = "<<param.getName()<<"1Pair[k];\n";
+    replacements["SELECT_ATOM1_PARAMETERS"] = select1.str();
 
     map<string, string> defines;
     if (useCutoff)
