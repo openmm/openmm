@@ -4376,12 +4376,13 @@ void CommonApplyMonteCarloBarostatKernel::scaleCoordinates(ContextImpl& context,
 
     // check if atoms were reordered from energy evaluation before scaling
     atomsWereReordered |= cc.getAtomsWereReordered();
-    kernel->setArg(0, (float) scaleX);
-    kernel->setArg(1, (float) scaleY);
-    kernel->setArg(2, (float) scaleZ);
-    kernel->setArg(3, (float) scaleXY);
-    kernel->setArg(4, (float) scaleXZ);
-    kernel->setArg(5, (float) scaleYZ);
+    const double scale[] = {scaleX, scaleY, scaleZ, scaleXY, scaleXZ, scaleYZ};
+    for (int i = 0; i < 6; i++) {
+        if (cc.getUseDoublePrecision())
+            kernel->setArg(i, scale[i]);
+        else
+            kernel->setArg(i, (float) scale[i]);
+    }
     setPeriodicBoxArgs(cc, kernel, 8);
     kernel->execute(numMolecules, cc.ThreadBlockSize);
 }
