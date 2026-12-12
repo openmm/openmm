@@ -30,6 +30,29 @@
 #include "CpuTests.h"
 #include "TestNonbondedForce.h"
 
+void testSharedExclusions() {
+    // Both forces must apply their own direct-space PME correction for the same excluded pair.
+    System system;
+    system.addParticle(1.0);
+    system.addParticle(1.0);
+    for (double charge : {1.0, 2.0}) {
+        NonbondedForce* force = new NonbondedForce();
+        system.addForce(force);
+        force->setNonbondedMethod(NonbondedForce::PME);
+        force->setPMEParameters(2.0, 16, 16, 16);
+        force->setReciprocalSpaceForceGroup(1);
+        force->addParticle(charge, 1, 0);
+        force->addParticle(-charge, 1, 0);
+        force->addException(0, 1, 0, 1, 0);
+    }
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions({Vec3(), Vec3(0.5, 0, 0)});
+    double energy = context.getState(State::Energy, false, 1).getPotentialEnergy();
+    ASSERT_EQUAL_TOL(ONE_4PI_EPS0*(1.0+4.0)*erf(2.0*0.5)/0.5, energy, TOL);
+}
+
 void runPlatformTests() {
+    testSharedExclusions();
     testHugeSystem();
 }
