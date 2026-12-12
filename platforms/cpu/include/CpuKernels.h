@@ -308,7 +308,6 @@ private:
     double nonbondedCutoff, switchingDistance, rfDielectric, ewaldAlpha, ewaldDispersionAlpha, ewaldSelfEnergy, dispersionCoefficient, totalCharge;
     int kmax[3], gridSize[3], dispersionGridSize[3];
     bool useSwitchingFunction, exceptionsArePeriodic, useOptimizedPme, hasInitializedPme, hasInitializedDispersionPme, hasParticleOffsets, hasExceptionOffsets;
-    std::vector<std::set<int> > exclusions;
     std::vector<std::pair<float, float> > particleParams;
     std::vector<float> C6params;
     std::vector<float> charges;
@@ -385,7 +384,6 @@ private:
     std::vector<std::vector<double> > bonded14ParamArray;
     std::vector<std::vector<int> > bonded14IndexArray;
     std::map<int, int> nb14Index;
-    std::vector<std::set<int> > exclusions;
     std::vector<int> sysToElec, elecToSys, sysElec, elecElec;
     std::vector<std::array<double, 3> > electrodeParams;
     double nonbondedCutoff, ewaldAlpha, cgErrorTol, chargeTarget;
@@ -440,7 +438,6 @@ private:
     bool useSwitchingFunction, useLongRangeCorrection, hasInitializedLongRangeCorrection;
     CustomNonbondedForceImpl::LongRangeCorrectionData longRangeCorrectionData;
     std::map<std::string, double> globalParamValues;
-    std::vector<std::set<int> > exclusions;
     std::vector<std::string> parameterNames, globalParameterNames, computedValueNames, energyParamDerivNames;
     std::vector<std::pair<std::set<int>, std::set<int> > > interactionGroups;
     std::vector<double> longRangeCoefficientDerivs;
