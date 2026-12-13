@@ -34,7 +34,13 @@ using namespace std;
 
 ReferenceSETTLEAlgorithm::ReferenceSETTLEAlgorithm(const vector<int>& atom1, const vector<int>& atom2, const vector<int>& atom3,
         const vector<double>& distance1, const vector<double>& distance2, vector<double>& masses) :
-        atom1(atom1), atom2(atom2), atom3(atom3), distance1(distance1), distance2(distance2), masses(masses) {
+        atom1(atom1), atom2(atom2), atom3(atom3), distance1(distance1), distance2(distance2), masses(3*atom1.size()) {
+    // Each partition needs masses only for its own SETTLE clusters.
+    for (size_t i = 0; i < atom1.size(); ++i) {
+        this->masses[3*i] = masses[atom1[i]];
+        this->masses[3*i+1] = masses[atom2[i]];
+        this->masses[3*i+2] = masses[atom3[i]];
+    }
 }
 
 int ReferenceSETTLEAlgorithm::getNumClusters() const {
@@ -57,9 +63,9 @@ void ReferenceSETTLEAlgorithm::apply(vector<OpenMM::Vec3>& atomCoordinates, vect
         Vec3 xp1 = atomCoordinatesP[atom2[index]]-apos1;
         Vec3 apos2 = atomCoordinates[atom3[index]];
         Vec3 xp2 = atomCoordinatesP[atom3[index]]-apos2;
-        double m0 = masses[atom1[index]];
-        double m1 = masses[atom2[index]];
-        double m2 = masses[atom3[index]];
+        double m0 = masses[3*index+0];
+        double m1 = masses[3*index+1];
+        double m2 = masses[3*index+2];
 
         // Apply the SETTLE algorithm.
 
@@ -204,9 +210,9 @@ void ReferenceSETTLEAlgorithm::applyToVelocities(vector<OpenMM::Vec3>& atomCoord
         // Compute intermediate quantities: the atom masses, the bond directions, the relative velocities,
         // and the angle cosines and sines.
         
-        double mA = masses[atom1[index]];
-        double mB = masses[atom2[index]];
-        double mC = masses[atom3[index]];
+        double mA = masses[3*index+0];
+        double mB = masses[3*index+1];
+        double mC = masses[3*index+2];
         Vec3 eAB = apos1-apos0;
         Vec3 eBC = apos2-apos1;
         Vec3 eCA = apos0-apos2;
