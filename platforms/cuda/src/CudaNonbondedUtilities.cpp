@@ -458,7 +458,7 @@ bool CudaNonbondedUtilities::updateNeighborListSize() {
         unsigned int numBlocks = context.getNumAtomBlocks();
         long long totalTiles = numBlocks*(numBlocks+1LL)/2;
         if (maxTiles > totalTiles)
-            maxTiles = totalTiles;
+            maxTiles = (unsigned int) totalTiles;
         interactingTiles.resize(maxTiles);
         interactingAtoms.resize(CudaContext::TileSize*(size_t) maxTiles);
         if (forceArgs.size() > 0)

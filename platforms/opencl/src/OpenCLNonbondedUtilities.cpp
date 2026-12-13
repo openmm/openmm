@@ -413,7 +413,7 @@ bool OpenCLNonbondedUtilities::updateNeighborListSize() {
     unsigned int numBlocks = context.getNumAtomBlocks();
     long long totalTiles = numBlocks*(numBlocks+1LL)/2;
     if (maxTiles > totalTiles)
-        maxTiles = totalTiles;
+        maxTiles = (unsigned int) totalTiles;
     interactingTiles.resize(maxTiles);
     interactingAtoms.resize(OpenCLContext::TileSize*(size_t) maxTiles);
     for (map<int, KernelSet>::iterator iter = groupKernels.begin(); iter != groupKernels.end(); ++iter) {
