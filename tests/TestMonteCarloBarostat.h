@@ -354,19 +354,19 @@ void testLargeMoleculeScaling() {
     system.addForce(new MonteCarloBarostat(1.0, 300.0, 1, true));
     vector<Vec3> positions;
     vector<int> firstAtom;
-    OpenMM_SFMT::SFMT sfmt;
-    init_gen_rand(0, sfmt);
+    // Give each molecule a separate region, with some centers outside the primary box.
     for (int i = 0; i < numMolecules; i++) {
         firstAtom.push_back(positions.size());
-        Vec3 pos(initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt));
+        Vec3 origin(1.1*(i%3-1), 1.1*(i/3-1), 0.1*(i+1));
         for (int j = 0; j < sizes[i]; j++) {
             int atom = system.addParticle(1.0);
-            nonbonded->addParticle(0.0, 0.005, 1.0);
-            if (j > 0) {
+            nonbonded->addParticle(0.0, 0.1, 1.0);
+            if (j > 0)
                 bonds->addBond(atom-1, atom, 0.1, 1000.0);
-                pos += Vec3(genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5)*0.1;
-            }
-            positions.push_back(pos);
+            // Fold the chain back and forth in layers, keeping all sites at least one sigma apart.
+            int x = (j/10)%2 == 0 ? j%10 : 9-j%10;
+            int y = (j/100)%2 == 0 ? (j/10)%10 : 9-(j/10)%10;
+            positions.push_back(origin+0.1*Vec3(x, y, j/100));
         }
     }
     firstAtom.push_back(positions.size());
