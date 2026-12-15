@@ -6,7 +6,7 @@
  * are processed one per thread.
  */
 
-KERNEL void scalePositions(float scaleX, float scaleY, float scaleZ, float scaleXY, float scaleXZ, float scaleYZ,
+KERNEL void scalePositions(real scaleX, real scaleY, real scaleZ, real scaleXY, real scaleXZ, real scaleYZ,
         int numLargeMolecules, int numMolecules, real4 periodicBoxSize,
         real4 invPeriodicBoxSize, real4 periodicBoxVecX, real4 periodicBoxVecY, real4 periodicBoxVecZ, GLOBAL real4* RESTRICT posq,
         GLOBAL const int* RESTRICT moleculeAtoms, GLOBAL const int* RESTRICT moleculeStartIndex) {

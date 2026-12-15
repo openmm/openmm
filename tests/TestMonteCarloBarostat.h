@@ -360,6 +360,10 @@ void testLargeMoleculeScaling() {
     state.getPeriodicBoxVectors(finalBox[0], finalBox[1], finalBox[2]);
     ASSERT(finalBox[0][0] != initialBox[0][0]);
     Vec3 boxScale(finalBox[0][0]/initialBox[0][0], finalBox[1][1]/initialBox[1][1], finalBox[2][2]/initialBox[2][2]);
+    double tol = 1e-5;
+    for (const string& property : platform.getPropertyNames())
+        if (property == "Precision" && platform.getPropertyValue(context, property) == "double")
+            tol = 1e-10;
     for (int i = 0; i < numMolecules; i++) {
         Vec3 center1, center2;
         for (int atom = firstAtom[i]; atom < firstAtom[i+1]; atom++) {
@@ -368,7 +372,7 @@ void testLargeMoleculeScaling() {
         }
         center1 /= sizes[i];
         center2 /= sizes[i];
-        ASSERT_EQUAL_VEC(Vec3(center1[0]*boxScale[0], center1[1]*boxScale[1], center1[2]*boxScale[2]), center2, 1e-5);
+        ASSERT_EQUAL_VEC(Vec3(center1[0]*boxScale[0], center1[1]*boxScale[1], center1[2]*boxScale[2]), center2, tol);
         for (int atom = firstAtom[i]+1; atom < firstAtom[i+1]; atom++)
             ASSERT_EQUAL_VEC(positions[atom]-positions[atom-1], state.getPositions()[atom]-state.getPositions()[atom-1], 1e-5);
     }
