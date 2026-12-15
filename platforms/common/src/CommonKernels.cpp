@@ -4281,6 +4281,8 @@ void CommonApplyMonteCarloBarostatKernel::initialize(const System& system, const
     this->rigidMolecules = rigidMolecules;
     ContextSelector selector(cc);
     savedPositions.initialize(cc, cc.getPaddedNumAtoms(), cc.getUseDoublePrecision() ? sizeof(mm_double4) : sizeof(mm_float4), "savedPositions");
+    if (cc.getUseMixedPrecision())
+        savedPosqCorrection.initialize<mm_float4>(cc, cc.getPaddedNumAtoms(), "savedPosqCorrection");
     savedVelocities.initialize(cc, cc.getPaddedNumAtoms(), cc.getUseDoublePrecision() || cc.getUseMixedPrecision() ? sizeof(mm_double4) : sizeof(mm_float4), "savedVelocities");
     savedLongForces.initialize<long long>(cc, cc.getPaddedNumAtoms()*3, "savedLongForces");
     try {
@@ -4361,6 +4363,8 @@ void CommonApplyMonteCarloBarostatKernel::saveCoordinates(ContextImpl& context) 
             kineticEnergyKernel->addArg(energyBuffers[i]);
     }
     cc.getPosq().copyTo(savedPositions);
+    if (savedPosqCorrection.isInitialized())
+        cc.getPosqCorrection().copyTo(savedPosqCorrection);
     cc.getVelm().copyTo(savedVelocities);
     cc.getLongForceBuffer().copyTo(savedLongForces);
     if (savedFloatForces.isInitialized())
@@ -4390,6 +4394,8 @@ void CommonApplyMonteCarloBarostatKernel::scaleCoordinates(ContextImpl& context,
 void CommonApplyMonteCarloBarostatKernel::restoreCoordinates(ContextImpl& context) {
     ContextSelector selector(cc);
     savedPositions.copyTo(cc.getPosq());
+    if (savedPosqCorrection.isInitialized())
+        savedPosqCorrection.copyTo(cc.getPosqCorrection());
     savedVelocities.copyTo(cc.getVelm());
     savedLongForces.copyTo(cc.getLongForceBuffer());
     cc.setPosCellOffsets(lastPosCellOffsets);
