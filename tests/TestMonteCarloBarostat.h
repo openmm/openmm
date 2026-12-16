@@ -82,6 +82,26 @@ void testChangingBoxSize() {
     ASSERT(ok);
 }
 
+void testPressurePreservesPositions() {
+    // Changing the box unwraps the particle, which can change the mixed precision correction.
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(4, 0, 0), Vec3(0, 4, 0), Vec3(0, 0, 4));
+    system.addParticle(1.0);
+    NonbondedForce* nb = new NonbondedForce();
+    nb->setNonbondedMethod(NonbondedForce::CutoffPeriodic);
+    nb->addParticle(0, 1, 0);
+    system.addForce(nb);
+    MonteCarloBarostat* barostat = new MonteCarloBarostat(1.0, 300.0);
+    system.addForce(barostat);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions({Vec3(4.1, 0, 0)});
+    Vec3 before = context.getState(State::Positions).getPositions()[0];
+    barostat->computeCurrentPressure(context);
+    Vec3 after = context.getState(State::Positions).getPositions()[0];
+    ASSERT(before == after);
+}
+
 void testIdealGas() {
     const int numParticles = 64;
     const int frequency = 10;
@@ -334,19 +354,19 @@ void testLargeMoleculeScaling() {
     system.addForce(new MonteCarloBarostat(1.0, 300.0, 1, true));
     vector<Vec3> positions;
     vector<int> firstAtom;
-    OpenMM_SFMT::SFMT sfmt;
-    init_gen_rand(0, sfmt);
+    // Give each molecule a separate region, with some centers outside the primary box.
     for (int i = 0; i < numMolecules; i++) {
         firstAtom.push_back(positions.size());
-        Vec3 pos(initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt));
+        Vec3 origin(1.1*(i%3-1), 1.1*(i/3-1), 0.1*(i+1));
         for (int j = 0; j < sizes[i]; j++) {
             int atom = system.addParticle(1.0);
             nonbonded->addParticle(0.0, 0.1, 1.0);
-            if (j > 0) {
+            if (j > 0)
                 bonds->addBond(atom-1, atom, 0.1, 1000.0);
-                pos += Vec3(genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5)*0.1;
-            }
-            positions.push_back(pos);
+            // Fold the chain back and forth in layers, keeping all sites at least one sigma apart.
+            int x = (j/10)%2 == 0 ? j%10 : 9-j%10;
+            int y = (j/100)%2 == 0 ? (j/10)%10 : 9-(j/10)%10;
+            positions.push_back(origin+0.1*Vec3(x, y, j/100));
         }
     }
     firstAtom.push_back(positions.size());
@@ -360,6 +380,10 @@ void testLargeMoleculeScaling() {
     state.getPeriodicBoxVectors(finalBox[0], finalBox[1], finalBox[2]);
     ASSERT(finalBox[0][0] != initialBox[0][0]);
     Vec3 boxScale(finalBox[0][0]/initialBox[0][0], finalBox[1][1]/initialBox[1][1], finalBox[2][2]/initialBox[2][2]);
+    double tol = 1e-5;
+    for (const string& property : platform.getPropertyNames())
+        if (property == "Precision" && platform.getPropertyValue(context, property) == "double")
+            tol = 1e-10;
     for (int i = 0; i < numMolecules; i++) {
         Vec3 center1, center2;
         for (int atom = firstAtom[i]; atom < firstAtom[i+1]; atom++) {
@@ -368,7 +392,7 @@ void testLargeMoleculeScaling() {
         }
         center1 /= sizes[i];
         center2 /= sizes[i];
-        ASSERT_EQUAL_VEC(Vec3(center1[0]*boxScale[0], center1[1]*boxScale[1], center1[2]*boxScale[2]), center2, 1e-5);
+        ASSERT_EQUAL_VEC(Vec3(center1[0]*boxScale[0], center1[1]*boxScale[1], center1[2]*boxScale[2]), center2, tol);
         for (int atom = firstAtom[i]+1; atom < firstAtom[i+1]; atom++)
             ASSERT_EQUAL_VEC(positions[atom]-positions[atom-1], state.getPositions()[atom]-state.getPositions()[atom-1], 1e-5);
     }
@@ -613,6 +637,7 @@ int main(int argc, char* argv[]) {
     try {
         initializeTests(argc, argv);
         testChangingBoxSize();
+        testPressurePreservesPositions();
         testIdealGas();
         testContinuity();
         testMoleculeScaling(true);

@@ -103,7 +103,7 @@ void CpuCustomNonbondedForce::initialize(const ParsedExpression& energyExpressio
             const vector<ParsedExpression> energyParamDerivExpressions, const vector<string>& computedValueNames,
             const vector<ParsedExpression> computedValueExpressions) {
     this->paramNames = parameterNames;
-    this->exclusions = exclusions;
+    this->exclusions = exclusions.data();
     this->computedValueNames = computedValueNames;
     CompiledExpression compiledEnergyExpression = energyExpression.createCompiledExpression();
     CompiledExpression compiledForceExpression = forceExpression.createCompiledExpression();

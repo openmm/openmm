@@ -518,7 +518,7 @@ void CpuCalcNonbondedForceKernel::initialize(const System& system, const Nonbond
         exceptionsWithOffsets.insert(exception);
     }
     numParticles = force.getNumParticles();
-    exclusions.resize(numParticles);
+    vector<set<int> > exclusions(numParticles);
     vector<int> nb14s;
     for (int i = 0; i < force.getNumExceptions(); i++) {
         int particle1, particle2;
@@ -701,7 +701,7 @@ double CpuCalcNonbondedForceKernel::execute(ContextImpl& context, bool includeFo
     }
     double nonbondedEnergy = 0;
     if (includeDirect)
-        nonbonded->calculateDirectIxn(numParticles, &posq[0], posData, particleParams, C6params, exclusions, data.threadForce, includeEnergy ? &nonbondedEnergy : NULL, data.threads);
+        nonbonded->calculateDirectIxn(numParticles, &posq[0], posData, particleParams, C6params, data.exclusions, data.threadForce, includeEnergy ? &nonbondedEnergy : NULL, data.threads);
     if (includeReciprocal) {
         if (useOptimizedPme) {
             PmeIO io(&posq[0], &data.threadForce[0][0], numParticles);
@@ -715,7 +715,7 @@ double CpuCalcNonbondedForceKernel::execute(ContextImpl& context, bool includeFo
             }
         }
         else
-            nonbonded->calculateReciprocalIxn(numParticles, &posq[0], posData, particleParams, C6params, exclusions, forceData, includeEnergy ? &nonbondedEnergy : NULL);
+            nonbonded->calculateReciprocalIxn(numParticles, &posq[0], posData, particleParams, C6params, data.exclusions, forceData, includeEnergy ? &nonbondedEnergy : NULL);
         if (ewald || pme || ljpme) {
             // Add the correction for the neutralizing plasma.
 
@@ -930,7 +930,7 @@ void CpuCalcConstantPotentialForceKernel::initialize(const System& system, const
     }
 
     // Get "1-4" exceptions (those that don't zero the charge product).
-    exclusions.resize(numParticles);
+    vector<set<int> > exclusions(numParticles);
     vector<int> nb14s;
     for (int i = 0; i < force.getNumExceptions(); i++) {
         int particle1, particle2;
@@ -1028,7 +1028,7 @@ void CpuCalcConstantPotentialForceKernel::initialize(const System& system, const
     constantPotential = createCpuConstantPotentialForceVec();
     float externalFieldArray[3] = { (float) externalField[0], (float) externalField[1], (float) externalField[2] };
     constantPotential->initialize(numParticles, numElectrodeParticles, chargePosqIndex, (float) nonbondedCutoff, (float) ewaldAlpha, (float) cgErrorTol,
-        gridSize, exceptionsArePeriodic, useChargeConstraint, *data.neighborList, solver, exclusions, sysToElec, elecToSys, sysElec, elecElec, electrodeParams, (float) chargeTarget, externalFieldArray);
+        gridSize, exceptionsArePeriodic, useChargeConstraint, *data.neighborList, solver, data.exclusions, sysToElec, elecToSys, sysElec, elecElec, electrodeParams, (float) chargeTarget, externalFieldArray);
 }
 
 double CpuCalcConstantPotentialForceKernel::execute(ContextImpl& context, bool includeForces, bool includeEnergy) {
@@ -1208,7 +1208,7 @@ void CpuCalcCustomNonbondedForceKernel::initialize(const System& system, const C
     // Record the exclusions.
 
     numParticles = force.getNumParticles();
-    exclusions.resize(numParticles);
+    vector<set<int> > exclusions(numParticles);
     for (int i = 0; i < force.getNumExclusions(); i++) {
         int particle1, particle2;
         force.getExclusionParticles(i, particle1, particle2);
@@ -1324,7 +1324,7 @@ void CpuCalcCustomNonbondedForceKernel::createInteraction(const CustomNonbondedF
     // Create the object that computes the interaction.
 
     nonbonded = createCpuCustomNonbondedForce(data.threads, *data.neighborList);
-    nonbonded->initialize(energyExpression, forceExpression, parameterNames, exclusions, energyParamDerivExpressions,
+    nonbonded->initialize(energyExpression, forceExpression, parameterNames, data.exclusions, energyParamDerivExpressions,
             computedValueNames, computedValueExpressions);
     if (interactionGroups.size() > 0)
         nonbonded->setInteractionGroups(interactionGroups);

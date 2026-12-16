@@ -346,9 +346,9 @@ bool MetalNonbondedUtilities::updateNeighborListSize() {
     if (countBuffer[0] > maxTiles) {
         maxTiles = (unsigned int) (1.2*countBuffer[0]);
         unsigned int numBlocks = context.getNumAtomBlocks();
-        int totalTiles = numBlocks*(numBlocks+1)/2;
+        long long totalTiles = numBlocks*(numBlocks+1LL)/2;
         if (maxTiles > totalTiles)
-            maxTiles = totalTiles;
+            maxTiles = (unsigned int) totalTiles;
         interactingTiles.resize(maxTiles);
         interactingAtoms.resize(MetalContext::TileSize*(size_t) maxTiles);
     }

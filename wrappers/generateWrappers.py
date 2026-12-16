@@ -1812,7 +1812,7 @@ using namespace std;
 static void copyAndPadString(char* dest, const char* source, int length) {
     bool reachedEnd = false;
     for (int i = 0; i < length; i++) {
-        if (source[i] == 0)
+        if (!reachedEnd && source[i] == 0)
             reachedEnd = true;
         dest[i] = (reachedEnd ? ' ' : source[i]);
     }

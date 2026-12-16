@@ -54,9 +54,10 @@ charge       proton charge
 temperature  Kelvin
 angle        radians
 energy       kJ/mol
+pressure     bar
 ===========  =================
 
-These units have the important feature that they form an internally consistent
+With the exception of pressure, these units form an internally consistent
 set.  For example, a force always has the same units (kJ/mol/nm) whether it is
 calculated as the gradient of an energy or as the product of a mass and an
 acceleration.  This is not true in some other widely used unit systems, such as
