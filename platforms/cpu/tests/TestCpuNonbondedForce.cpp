@@ -30,6 +30,30 @@
 #include "CpuTests.h"
 #include "TestNonbondedForce.h"
 
+void testNeighborListRebuild() {
+    // Keep the two charged particles in separate blocks, initially beyond the padded cutoff.
+    System system;
+    NonbondedForce* force = new NonbondedForce();
+    system.addForce(force);
+    force->setNonbondedMethod(NonbondedForce::CutoffNonPeriodic);
+    force->setCutoffDistance(1.0);
+    vector<Vec3> positions;
+    for (int i = 0; i < 32; i++) {
+        system.addParticle(1.0);
+        force->addParticle(i < 2 ? 1.0 : 0.0, 1.0, 0.0);
+        positions.push_back(Vec3((i%2 == 0 ? 1 : -1)*(0.64+0.01*(i/2)), 0, 0));
+    }
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    ASSERT_EQUAL(0.0, context.getState(State::Energy).getPotentialEnergy());
+    // Each moves just over half the padding, bringing the pair inside the cutoff.
+    positions[0][0] -= 0.16;
+    positions[1][0] += 0.16;
+    context.setPositions(positions);
+    ASSERT(context.getState(State::Forces).getForces()[0][0] > 0);
+}
+
 void testSharedExclusions() {
     // Both forces must apply their own direct-space PME correction for the same excluded pair.
     System system;
@@ -53,6 +77,7 @@ void testSharedExclusions() {
 }
 
 void runPlatformTests() {
+    testNeighborListRebuild();
     testSharedExclusions();
     testHugeSystem();
 }
