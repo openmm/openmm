@@ -25,7 +25,7 @@
 #include "CudaArray.h"
 #include "CudaContext.h"
 #include "openmm/common/ContextSelector.h"
-#include <iostream>
+#include <cstdio>
 #include <sstream>
 #include <vector>
 
@@ -42,11 +42,16 @@ CudaArray::~CudaArray() {
     if (pointer != 0 && ownsMemory && context->getContextIsValid()) {
         ContextSelector selector(*context);
         CUresult result = cuMemFree(pointer);
-        if (result != CUDA_SUCCESS) {
-            std::stringstream str;
-            str<<"Error deleting array "<<name<<": "<<CudaContext::getErrorString(result)<<" ("<<result<<")";
-            throw OpenMMException(str.str());
+        // A single CUDA error can cause every subsequent cuMemFree() to fail.
+        // Report it once per thread until the result changes.  A destructor must not throw.
+        static thread_local CUresult lastResult = CUDA_SUCCESS;
+        if (result != CUDA_SUCCESS && result != lastResult) {
+            const char* errorName;
+            if (cuGetErrorName(result, &errorName) != CUDA_SUCCESS)
+                errorName = "CUDA error";
+            std::fprintf(stderr, "Error deleting array %s: %s (%d)\n", name.c_str(), errorName, (int) result);
         }
+        lastResult = result;
     }
 }
 
