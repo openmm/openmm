@@ -303,10 +303,10 @@ double MonteCarloFlexibleBarostatImpl::computeStressComponent(ContextImpl& conte
     kernel.getAs<ApplyMonteCarloBarostatKernel>().scaleCoordinates(context, scale[0], scale[1], scale[2], shear[0], shear[1], shear[2]);
     double energyMinus = context.getOwner().getState(State::Energy, false, groups).getPotentialEnergy();
 
-    // Restore the original coordinates and box.
+    // Restore the box first so wrapped positions use the original box vectors.
 
-    kernel.getAs<ApplyMonteCarloBarostatKernel>().restoreCoordinates(context);
     context.getOwner().setPeriodicBoxVectors(box[0], box[1], box[2]);
+    kernel.getAs<ApplyMonteCarloBarostatKernel>().restoreCoordinates(context);
 
     return (energyPlus-energyMinus)/(volume*2*delta);
 }

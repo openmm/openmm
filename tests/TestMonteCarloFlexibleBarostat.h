@@ -375,7 +375,7 @@ void testStressTensorAgainstLammps() {
     nb->setUseSwitchingFunction(false);
     nb->setUseDispersionCorrection(false);
     vector<Vec3> positions = {
-        Vec3(0.00, 0.00, 0.00),
+        Vec3(boxLength, 0.00, 0.00), // Use a periodic image to test restoration of wrapped positions.
         Vec3(0.32, 0.04, 0.01),
         Vec3(0.05, 0.30, 0.06),
         Vec3(0.02, 0.07, 0.33),
@@ -396,6 +396,7 @@ void testStressTensorAgainstLammps() {
 
     vector<double> stress;
     barostat->computeStressTensor(context, stress, false);
+    ASSERT(context.getState(State::Positions).getPositions()[0] == positions[0]);
 
     // LAMMPS pressure tensor (bar) in the order (XX, YY, ZZ, XY, XZ, YZ).
     double lammpsPressure[6] = {1869.08676851, 3740.91201516, 1681.44462233,
