@@ -11,7 +11,7 @@
 #----------------------------------------------------
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_SOURCE_SUBDIRS . ../common)
 
 
@@ -86,5 +86,5 @@ SET_TARGET_PROPERTIES(${SHARED_TARGET} PROPERTIES LINK_FLAGS "${EXTRA_LINK_FLAGS
 INSTALL(TARGETS ${SHARED_TARGET} DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/plugins)
 
 IF(BUILD_TESTING AND OPENMM_BUILD_HIP_TESTS)
-    SUBDIRS(tests)
+    ADD_SUBDIRECTORY(tests)
 ENDIF(BUILD_TESTING AND OPENMM_BUILD_HIP_TESTS)
