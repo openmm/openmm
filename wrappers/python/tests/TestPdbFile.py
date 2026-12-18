@@ -204,6 +204,14 @@ class TestPdbFile(unittest.TestCase):
         for atom1, atom2 in pdb.topology.bonds():
             assert tuple(sorted((atom1.index, atom2.index))) in bonds
 
+    def test_EndRecordPadding(self):
+        """Test that the END record is padded to the 6-character PDB record field."""
+        pdb = PDBFile('systems/triclinic.pdb')
+        output = StringIO()
+        PDBFile.writeFile(pdb.topology, pdb.positions, output)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(lines[-1], "END   ")
+
     def assertVecAlmostEqual(self, p1, p2, tol=1e-7):
         unit = p1.unit
         p1 = p1.value_in_unit(unit)
