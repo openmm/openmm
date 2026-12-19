@@ -254,8 +254,8 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
 
     // Compute this thread's subset of interactions.
 
-    threadEnergy[threadIndex] = 0;
-    double& energy = threadEnergy[threadIndex];
+    // Accumulate locally so threads only write to adjacent energy slots once.
+    double energy = 0;
     float* forces = &(*threadForce)[threadIndex][0];
     for (auto& deriv : data.energyParamDerivs)
         deriv = 0.0;
@@ -266,18 +266,69 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
         
         int start = threadIndex*groupInteractions.size()/numThreads;
         int end = (threadIndex+1)*groupInteractions.size()/numThreads;
-        for (int i = start; i < end; i++) {
-            int atom1 = groupInteractions[i].first;
-            int atom2 = groupInteractions[i].second;
-            for (int j = 0; j < paramNames.size(); j++) {
+        const int numParams = paramNames.size();
+        const int numValues = computedValueNames.size();
+        auto loadParameters = [&](int atom1, int atom2) {
+            for (int j = 0; j < numParams; j++) {
                 data.particleParam[j*2] = atomParameters[atom1][j];
                 data.particleParam[j*2+1] = atomParameters[atom2][j];
             }
-            for (int j = 0; j < computedValueNames.size(); j++) {
+            for (int j = 0; j < numValues; j++) {
                 data.computedValues[j*2] = atomComputedValues[j][atom1];
                 data.computedValues[j*2+1] = atomComputedValues[j][atom2];
             }
-            calculateOneIxn(atom1, atom2, data, forces, energy, boxSize, invBoxSize);
+        };
+        // Both the default cutoff order and NoCutoff can reuse data for the first
+        // atom while visiting consecutive partners.  Load both atoms at the start
+        // of each thread's range, even when that splits a run.
+        auto computeGroupPairs = [&](auto computePair) {
+            int i = start;
+            while (i < end) {
+                const int atom1 = groupInteractions[i].first;
+                int atom2 = groupInteractions[i++].second;
+                loadParameters(atom1, atom2);
+                const fvec4 posI(posq+4*atom1);
+                while (true) {
+                    computePair(atom1, atom2, posI);
+                    if (i == end || groupInteractions[i].first != atom1)
+                        break;
+                    atom2 = groupInteractions[i++].second;
+                    for (int j = 0; j < numParams; j++)
+                        data.particleParam[j*2+1] = atomParameters[atom2][j];
+                    for (int j = 0; j < numValues; j++)
+                        data.computedValues[j*2+1] = atomComputedValues[j][atom2];
+                }
+            }
+        };
+        if (!cutoff) {
+            computeGroupPairs([&](int atom1, int atom2, const fvec4& posI) {
+                const fvec4 deltaR = fvec4(posq+4*atom2)-posI;
+                evaluatePair(atom1, atom2, data, forces, energy, deltaR, dot3(deltaR, deltaR));
+            });
+        }
+        else if (useEarlyCutoff) {
+            // Discard distant pairs before loading their parameters and computed values.
+            for (int i = start; i < end; i++) {
+                int atom1 = groupInteractions[i].first;
+                int atom2 = groupInteractions[i].second;
+                fvec4 deltaR;
+                float r2;
+                getDeltaR(fvec4(posq+4*atom1), fvec4(posq+4*atom2), deltaR, r2, boxSize, invBoxSize);
+                if (r2 >= cutoffDistance*cutoffDistance)
+                    continue;
+                loadParameters(atom1, atom2);
+                evaluatePair(atom1, atom2, data, forces, energy, deltaR, r2);
+            }
+        }
+        else {
+            computeGroupPairs([&](int atom1, int atom2, const fvec4& posI) {
+                fvec4 deltaR;
+                float r2;
+                getDeltaR(posI, fvec4(posq+4*atom2), deltaR, r2, boxSize, invBoxSize);
+                if (r2 >= cutoffDistance*cutoffDistance)
+                    return;
+                evaluatePair(atom1, atom2, data, forces, energy, deltaR, r2);
+            });
         }
     }
     else {
@@ -314,6 +365,7 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
             }
         }
     }
+    threadEnergy[threadIndex] = energy;
 }
 
 void CpuCustomNonbondedForce::calculateOneIxn(int ii, int jj, ThreadData& data, 
@@ -327,6 +379,11 @@ void CpuCustomNonbondedForce::calculateOneIxn(int ii, int jj, ThreadData& data,
     getDeltaR(posI, posJ, deltaR, r2, boxSize, invBoxSize);
     if (cutoff && r2 >= cutoffDistance*cutoffDistance)
         return;
+    evaluatePair(ii, jj, data, forces, totalEnergy, deltaR, r2);
+}
+
+void CpuCustomNonbondedForce::evaluatePair(int ii, int jj, ThreadData& data,
+        float* forces, double& totalEnergy, fvec4 deltaR, float r2) {
     float r = sqrtf(r2);
     data.r = r;
 

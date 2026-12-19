@@ -73,6 +73,11 @@ public:
 
       void setUseCutoff(double distance);
 
+      /** Test the cutoff before loading interaction group parameters. */
+      void setUseEarlyCutoff(bool enabled) {
+          useEarlyCutoff = enabled;
+      }
+
       /**---------------------------------------------------------------------------------------
 
          Restrict the force to a list of interaction groups.
@@ -132,6 +137,7 @@ protected:
     bool periodic;
     bool triclinic;
     bool useInteractionGroups;
+    bool useEarlyCutoff = false;
     const CpuNeighborList* neighborList;
     float recipBoxSize[3];
     Vec3 periodicBoxVectors[3];
@@ -171,6 +177,9 @@ protected:
      * @param invBoxSize       the inverse size of the periodic box
      */
     void calculateOneIxn(int atom1, int atom2, ThreadData& data, float* forces, double& totalEnergy, const fvec4& boxSize, const fvec4& invBoxSize);
+
+    /** Evaluate a pair whose displacement and squared distance are already known. */
+    void evaluatePair(int atom1, int atom2, ThreadData& data, float* forces, double& totalEnergy, fvec4 deltaR, float r2);
 
     /**
      * Calculate all the interactions for one block of atoms.
