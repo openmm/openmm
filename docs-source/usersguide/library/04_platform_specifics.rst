@@ -154,6 +154,13 @@ The CPU Platform recognizes the following Platform-specific properties:
   running something else on the computer at the same time, and you want to
   prevent OpenMM from monopolizing all available cores.
 
+* UseEarlyInteractionGroupCutoff controls when the CPU checks the cutoff for
+  interaction groups in a CustomNonbondedForce.  When set to "true", the CPU
+  skips pairs at or beyond the cutoff before loading their parameters.  This
+  can improve performance when most pairs are outside the cutoff.  The default
+  is "false".  Set this property when creating a Context.  It has no effect on
+  the cutoff distance or on forces without a cutoff or interaction groups.
+
 .. _platform-specific-properties-determinism:
 
 Determinism

@@ -76,6 +76,13 @@ public:
         return key;
     }
     /**
+     * Request early cutoff checks for CustomNonbondedForce interaction groups.
+     */
+    static const std::string& CpuUseEarlyInteractionGroupCutoff() {
+        static const std::string key = "UseEarlyInteractionGroupCutoff";
+        return key;
+    }
+    /**
      * We cannot use the standard mechanism for platform data, because that is already used by the superclass.
      * Instead, we maintain a table of ContextImpls to PlatformDatas.
      */
