@@ -252,9 +252,7 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
     }
     threads.syncThreads();
 
-    // Compute this thread's subset of interactions.
-
-    // Accumulate locally so threads only write to adjacent energy slots once.
+    // Accumulate energy locally so each thread only writes to its shared array slot once.
     double energy = 0;
     float* forces = &(*threadForce)[threadIndex][0];
     for (auto& deriv : data.energyParamDerivs)
@@ -262,73 +260,40 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
     fvec4 boxSize(periodicBoxVectors[0][0], periodicBoxVectors[1][1], periodicBoxVectors[2][2], 0);
     fvec4 invBoxSize(recipBoxSize[0], recipBoxSize[1], recipBoxSize[2], 0);
     if (useInteractionGroups) {
-        // The user has specified interaction groups, so compute only the requested interactions.
-        
-        int start = threadIndex*groupInteractions.size()/numThreads;
-        int end = (threadIndex+1)*groupInteractions.size()/numThreads;
         const int numParams = paramNames.size();
-        const int numValues = computedValueNames.size();
-        auto loadParameters = [&](int atom1, int atom2) {
-            for (int j = 0; j < numParams; j++) {
-                data.particleParam[j*2] = atomParameters[atom1][j];
-                data.particleParam[j*2+1] = atomParameters[atom2][j];
-            }
-            for (int j = 0; j < numValues; j++) {
-                data.computedValues[j*2] = atomComputedValues[j][atom1];
-                data.computedValues[j*2+1] = atomComputedValues[j][atom2];
-            }
+        const bool useCutoff = cutoff;
+        const double cutoffSquared = useCutoff ? cutoffDistance*cutoffDistance : 0;
+        auto loadAtom = [&](int atom, int offset) {
+            for (int j = 0; j < numParams; j++)
+                data.particleParam[j*2+offset] = atomParameters[atom][j];
+            for (int j = 0; j < numComputedValues; j++)
+                data.computedValues[j*2+offset] = atomComputedValues[j][atom];
         };
-        // Both the default cutoff order and NoCutoff can reuse data for the first
-        // atom while visiting consecutive partners.  Load both atoms at the start
-        // of each thread's range, even when that splits a run.
-        auto computeGroupPairs = [&](auto computePair) {
-            int i = start;
-            while (i < end) {
-                const int atom1 = groupInteractions[i].first;
-                int atom2 = groupInteractions[i++].second;
-                loadParameters(atom1, atom2);
-                const fvec4 posI(posq+4*atom1);
-                while (true) {
-                    computePair(atom1, atom2, posI);
-                    if (i == end || groupInteractions[i].first != atom1)
-                        break;
-                    atom2 = groupInteractions[i++].second;
-                    for (int j = 0; j < numParams; j++)
-                        data.particleParam[j*2+1] = atomParameters[atom2][j];
-                    for (int j = 0; j < numValues; j++)
-                        data.computedValues[j*2+1] = atomComputedValues[j][atom2];
-                }
-            }
-        };
-        if (!cutoff) {
-            computeGroupPairs([&](int atom1, int atom2, const fvec4& posI) {
-                const fvec4 deltaR = fvec4(posq+4*atom2)-posI;
-                evaluatePair(atom1, atom2, data, forces, energy, deltaR, dot3(deltaR, deltaR));
-            });
-        }
-        else if (useEarlyCutoff) {
-            // Discard distant pairs before loading their parameters and computed values.
-            for (int i = start; i < end; i++) {
-                int atom1 = groupInteractions[i].first;
-                int atom2 = groupInteractions[i].second;
-                fvec4 deltaR;
-                float r2;
-                getDeltaR(fvec4(posq+4*atom1), fvec4(posq+4*atom2), deltaR, r2, boxSize, invBoxSize);
-                if (r2 >= cutoffDistance*cutoffDistance)
-                    continue;
-                loadParameters(atom1, atom2);
-                evaluatePair(atom1, atom2, data, forces, energy, deltaR, r2);
-            }
-        }
-        else {
-            computeGroupPairs([&](int atom1, int atom2, const fvec4& posI) {
+
+        // Consecutive pairs often share the first atom.  Reuse its position, and
+        // load its parameters only when a partner passes the cutoff.  Each thread
+        // starts a new run even if the preceding thread ended on the same atom.
+        auto iter = groupInteractions.begin()+threadIndex*groupInteractions.size()/numThreads;
+        const auto end = groupInteractions.begin()+(threadIndex+1)*groupInteractions.size()/numThreads;
+        while (iter != end) {
+            int atom1 = iter->first;
+            fvec4 posI(posq+4*atom1);
+            bool firstAtomLoaded = false;
+            do {
+                int atom2 = iter->second;
+                ++iter;
                 fvec4 deltaR;
                 float r2;
                 getDeltaR(posI, fvec4(posq+4*atom2), deltaR, r2, boxSize, invBoxSize);
-                if (r2 >= cutoffDistance*cutoffDistance)
-                    return;
+                if (useCutoff && r2 >= cutoffSquared)
+                    continue;
+                if (!firstAtomLoaded) {
+                    loadAtom(atom1, 0);
+                    firstAtomLoaded = true;
+                }
+                loadAtom(atom2, 1);
                 evaluatePair(atom1, atom2, data, forces, energy, deltaR, r2);
-            });
+            } while (iter != end && iter->first == atom1);
         }
     }
     else {

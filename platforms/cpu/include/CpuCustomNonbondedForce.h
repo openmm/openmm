@@ -73,11 +73,6 @@ public:
 
       void setUseCutoff(double distance);
 
-      /** Test the cutoff before loading interaction group parameters. */
-      void setUseEarlyCutoff(bool enabled) {
-          useEarlyCutoff = enabled;
-      }
-
       /**---------------------------------------------------------------------------------------
 
          Restrict the force to a list of interaction groups.
@@ -137,7 +132,6 @@ protected:
     bool periodic;
     bool triclinic;
     bool useInteractionGroups;
-    bool useEarlyCutoff = false;
     const CpuNeighborList* neighborList;
     float recipBoxSize[3];
     Vec3 periodicBoxVectors[3];

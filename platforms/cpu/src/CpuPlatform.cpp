@@ -36,7 +36,6 @@
 #include "openmm/internal/hardware.h"
 #include "openmm/internal/vectorize.h"
 #include <algorithm>
-#include <cctype>
 #include <sstream>
 #include <stdlib.h>
 
@@ -78,7 +77,6 @@ CpuPlatform::CpuPlatform() {
     registerKernelFactory(IntegrateLangevinMiddleStepKernel::Name(), factory);
     platformProperties.push_back(CpuThreads());
     platformProperties.push_back(CpuDeterministicForces());
-    platformProperties.push_back(CpuUseEarlyInteractionGroupCutoff());
     int threads = getNumProcessors();
     char* threadsEnv = getenv("OPENMM_CPU_THREADS");
     if (threadsEnv != NULL)
@@ -87,7 +85,6 @@ CpuPlatform::CpuPlatform() {
     defaultThreads << threads;
     setPropertyDefaultValue(CpuThreads(), defaultThreads.str());
     setPropertyDefaultValue(CpuDeterministicForces(), "false");
-    setPropertyDefaultValue(CpuUseEarlyInteractionGroupCutoff(), "false");
 }
 
 const string& CpuPlatform::getPropertyValue(const Context& context, const string& property) const {
@@ -117,11 +114,6 @@ bool CpuPlatform::isProcessorSupported() {
 void CpuPlatform::contextCreated(ContextImpl& context, const map<string, string>& properties) const {
     const string& threadsPropValue = (properties.find(CpuThreads()) == properties.end() ?
             getPropertyDefaultValue(CpuThreads()) : properties.find(CpuThreads())->second);
-    auto option = properties.find(CpuUseEarlyInteractionGroupCutoff());
-    string earlyCutoff = (option == properties.end() ? getPropertyDefaultValue(CpuUseEarlyInteractionGroupCutoff()) : option->second);
-    transform(earlyCutoff.begin(), earlyCutoff.end(), earlyCutoff.begin(), [](unsigned char c) {return std::tolower(c);});
-    if (earlyCutoff != "true" && earlyCutoff != "false")
-        throw OpenMMException("UseEarlyInteractionGroupCutoff must be true or false");
     map<string, string> refProperties = properties;
     refProperties["Threads"] = threadsPropValue;
     ReferencePlatform::contextCreated(context, refProperties);
@@ -131,7 +123,6 @@ void CpuPlatform::contextCreated(ContextImpl& context, const map<string, string>
     bool deterministicForces = (deterministicForcesValue == "true");
     ReferencePlatform::PlatformData* refData = reinterpret_cast<ReferencePlatform::PlatformData*>(context.getPlatformData());
     PlatformData* data = new PlatformData(context.getSystem().getNumParticles(), refData->threads, deterministicForces);
-    data->propertyValues[CpuUseEarlyInteractionGroupCutoff()] = earlyCutoff;
     contextData[&context] = data;
     ReferenceConstraints& constraints = *(ReferenceConstraints*) refData->constraints;
     if (constraints.settle != NULL) {

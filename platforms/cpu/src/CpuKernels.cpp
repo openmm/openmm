@@ -1326,10 +1326,8 @@ void CpuCalcCustomNonbondedForceKernel::createInteraction(const CustomNonbondedF
     nonbonded = createCpuCustomNonbondedForce(data.threads, *data.neighborList);
     nonbonded->initialize(energyExpression, forceExpression, parameterNames, data.exclusions, energyParamDerivExpressions,
             computedValueNames, computedValueExpressions);
-    if (interactionGroups.size() > 0) {
+    if (interactionGroups.size() > 0)
         nonbonded->setInteractionGroups(interactionGroups);
-        nonbonded->setUseEarlyCutoff(data.propertyValues.at(CpuPlatform::CpuUseEarlyInteractionGroupCutoff()) == "true");
-    }
 }
 
 double CpuCalcCustomNonbondedForceKernel::execute(ContextImpl& context, bool includeForces, bool includeEnergy) {
