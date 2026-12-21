@@ -460,7 +460,7 @@ class PDBFile(object):
                 for index2 in bonded:
                     line = "%s%5s" % (line, _formatIndex(index2, 5))
                 print(line, file=file)
-        print("END", file=file)
+        print("END   ", file=file)
 
 
 def _format_83(f):
