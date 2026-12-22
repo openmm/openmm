@@ -1434,7 +1434,7 @@ class Modeller(object):
 
                         # Add the atom.
 
-                        newAtom = newTopology.addAtom(parent.name, parent.element, newResidue)
+                        newAtom = newTopology.addAtom(parent.name, parent.element, newResidue, formalCharge=parent.formalCharge)
                         newAtoms[parent] = newAtom
                         newPositions.append(deepcopy(self.positions[parent.index]))
                         if parent in parents:
@@ -1481,7 +1481,7 @@ class Modeller(object):
                     # Just copy over the residue.
 
                     for atom in residue.atoms():
-                        newAtom = newTopology.addAtom(atom.name, atom.element, newResidue)
+                        newAtom = newTopology.addAtom(atom.name, atom.element, newResidue, formalCharge=atom.formalCharge)
                         newAtoms[atom] = newAtom
                         newPositions.append(deepcopy(self.positions[atom.index]))
         for bond in self.topology.bonds():

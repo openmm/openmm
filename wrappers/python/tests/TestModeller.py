@@ -745,6 +745,26 @@ class TestModeller(unittest.TestCase):
 
         validate_equivalence(self, topology_start, topology_after)
 
+    def test_addHydrogensPreservesFormalChargeOnCopiedResidue(self):
+        topology = Topology()
+        residue = topology.addResidue('ZN', topology.addChain())
+        topology.addAtom('ZN', element.zinc, residue, formalCharge=2)
+        modeller = Modeller(topology, [Vec3(0, 0, 0)]*nanometers)
+
+        modeller.addHydrogens()
+
+        self.assertEqual([(atom.name, atom.formalCharge) for atom in modeller.topology.atoms()], [('ZN', 2)])
+
+    def test_addHydrogensPreservesFormalChargeOnExistingAtom(self):
+        topology = Topology()
+        residue = topology.addResidue('LIG', topology.addChain())
+        topology.addAtom('C', element.carbon, residue, formalCharge=-1)
+        modeller = Modeller(topology, [Vec3(0, 0, 0)]*nanometers)
+
+        modeller.addHydrogens(variants=[[('H1', 'C')]])
+
+        self.assertEqual([(atom.name, atom.formalCharge) for atom in modeller.topology.atoms()], [('C', -1), ('H1', None)])
+
     def test_addHydrogensPdb3(self):
         """ Test the addHydrogens() method on the metallothionein pdb file. """
 
