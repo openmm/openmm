@@ -141,7 +141,7 @@ DEVICE void getNeckConstants(real rhoDescreened, real rhoDescreening, PRIVATE re
     }
 
     // Convert aij from A^(-11) to nm^(-11);
-    *aij /= 10;
+    *aij *= (real) 1.0e11f;
     // Convert bij from A to nm.
     *bij /= 10;
 }
