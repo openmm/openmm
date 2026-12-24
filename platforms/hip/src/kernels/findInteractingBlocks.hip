@@ -596,7 +596,7 @@ extern "C" __global__ __launch_bounds__(GROUP_SIZE) void findBlocksWithInteracti
                         if (indexInWarp < tilesToStore)
                             interactingTiles[newTileStartIndex+indexInWarp] = x;
                         for (int j = 0; j < tilesToStore/tilesPerWarp; j++)
-                            interactingAtoms[newTileStartIndex*TILE_SIZE+j*warpSize+indexInWarp] = buffer[j*warpSize+indexInWarp];
+                            interactingAtoms[(mm_ulong)newTileStartIndex*TILE_SIZE+j*warpSize+indexInWarp] = buffer[j*warpSize+indexInWarp];
                     }
                     if (indexInWarp+TILE_SIZE*tilesToStore < BUFFER_SIZE)
                         buffer[indexInWarp] = buffer[indexInWarp+TILE_SIZE*tilesToStore];
@@ -623,7 +623,7 @@ extern "C" __global__ __launch_bounds__(GROUP_SIZE) void findBlocksWithInteracti
                     interactingTiles[newTileStartIndex+indexInWarp] = x;
                 for (int j = 0; j <= tilesToStore/tilesPerWarp; j++) {
                     if (j*warpSize+indexInWarp < tilesToStore*TILE_SIZE)
-                        interactingAtoms[newTileStartIndex*TILE_SIZE+j*warpSize+indexInWarp] = (j*warpSize+indexInWarp < neighborsInBuffer ? buffer[j*warpSize+indexInWarp] : PADDED_NUM_ATOMS);
+                        interactingAtoms[(mm_ulong)newTileStartIndex*TILE_SIZE+j*warpSize+indexInWarp] = (j*warpSize+indexInWarp < neighborsInBuffer ? buffer[j*warpSize+indexInWarp] : PADDED_NUM_ATOMS);
                 }
             }
         }
