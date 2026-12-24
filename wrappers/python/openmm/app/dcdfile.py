@@ -35,6 +35,7 @@ import os
 import time
 import struct
 import math
+import warnings
 from openmm.unit import picoseconds, nanometers, is_quantity, norm
 from openmm import Vec3
 from openmm.app.internal.unitcell import computeLengthsAndAngles
@@ -81,18 +82,40 @@ class DCDFile(object):
         boxFlag = 0
         if topology.getUnitCellDimensions() is not None:
             boxFlag = 1
+        self._boxFlag = boxFlag
+        self._warnedNoBox = False
         if append:
             file.seek(0, os.SEEK_SET)
             headerMagic = file.read(8)
-            if headerMagic[4:8] != b'CORD' or struct.unpack('<i', headerMagic[:4])[0] != 84:
+            if len(headerMagic) < 8 or headerMagic[4:8] != b'CORD' or struct.unpack('<i', headerMagic[:4])[0] != 84:
                 raise ValueError('Cannot append to file with invalid DCD header')
             self._modelCount = struct.unpack('<i', file.read(4))[0]
+            file.seek(40, os.SEEK_SET)
+            numFixedAtoms = struct.unpack('<i', file.read(4))[0]
+            file.seek(48, os.SEEK_SET)
+            headerBoxFlag = 1 if struct.unpack('<i', file.read(4))[0] != 0 else 0
+            if headerBoxFlag != boxFlag:
+                raise ValueError(
+                    f'Cannot append to DCD file with periodic box flag {headerBoxFlag} '
+                    f'using a Topology with periodic box flag {boxFlag}'
+                )
             file.seek(92, os.SEEK_SET)
             commentsBytes = struct.unpack('<i', file.read(4))[0]
             file.seek(104 + commentsBytes, os.SEEK_SET)
             numAtoms = struct.unpack('<i', file.read(4))[0]
             if numAtoms != topology.getNumAtoms():
                 raise ValueError(f'Cannot append from system with {topology.getNumAtoms()} atoms to DCD file with {numAtoms} atoms')
+            if numFixedAtoms == 0:
+                file.seek(0, os.SEEK_END)
+                actualSize = file.tell()
+                headerBytes = 112 + commentsBytes
+                frameBytes = (56 if headerBoxFlag else 0) + 12 * (numAtoms + 2)
+                expectedSize = headerBytes + self._modelCount * frameBytes
+                if actualSize != expectedSize:
+                    raise ValueError(
+                        f'Cannot append to truncated or corrupted DCD file '
+                        f'(expected {expectedSize} bytes for {self._modelCount} frames, found {actualSize} bytes)'
+                    )
         else:
             header = struct.pack('<i4c9if', 84, b'C', b'O', b'R', b'D', 0, firstStep, interval, 0, 0, 0, 0, 0, 0, dt)
             header += struct.pack('<13i', boxFlag, 0, 0, 0, 0, 0, 0, 0, 0, 24, 84, 164, 2)
@@ -132,6 +155,45 @@ class DCDFile(object):
             raise ValueError('Particle position is infinite.  For more information, see https://github.com/openmm/openmm/wiki/Frequently-Asked-Questions#nan')
         file = self._file
 
+        if not self._boxFlag and (periodicBoxVectors is not None or unitCellDimensions is not None):
+            if not self._warnedNoBox:
+                self._warnedNoBox = True
+                warnings.warn(
+                    'Periodic box vectors were passed to DCDFile.writeModel(), but the Topology '
+                    'had no periodic box dimensions when the DCDFile was created; box dimensions '
+                    'will not be written.',
+                    UserWarning,
+                )
+
+        # Write the data first so an error during frame serialization does not leave
+        # the header model count ahead of the frames actually written on disk.
+
+        file.seek(0, os.SEEK_END)
+        if self._boxFlag:
+            boxVectors = self._topology.getPeriodicBoxVectors()
+            if periodicBoxVectors is not None:
+                boxVectors = periodicBoxVectors
+            elif unitCellDimensions is not None:
+                if is_quantity(unitCellDimensions):
+                    unitCellDimensions = unitCellDimensions.value_in_unit(nanometers)
+                boxVectors = (Vec3(unitCellDimensions[0], 0, 0), Vec3(0, unitCellDimensions[1], 0), Vec3(0, 0, unitCellDimensions[2]))*nanometers
+            if boxVectors is None:
+                raise ValueError('Periodic box vectors are required for a periodic DCDFile')
+            (a_length, b_length, c_length, alpha, beta, gamma) = computeLengthsAndAngles(boxVectors)
+            a_length = a_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
+            b_length = b_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
+            c_length = c_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
+            angle1 = math.sin(math.pi/2-gamma)
+            angle2 = math.sin(math.pi/2-beta)
+            angle3 = math.sin(math.pi/2-alpha)
+            file.write(struct.pack('<i6di', 48, a_length, angle1, b_length, angle2, angle3, c_length, 48))
+        length = struct.pack('<i', 4*len(positions))
+        for i in range(3):
+            file.write(length)
+            data = array.array('f', (10*x[i] for x in positions))
+            data.tofile(file)
+            file.write(length)
+
         self._modelCount += 1
         if self._interval > 1 and self._firstStep+self._modelCount*self._interval > 1<<31:
             # This will exceed the range of a 32 bit integer.  To avoid crashing or producing a corrupt file,
@@ -149,31 +211,6 @@ class DCDFile(object):
         file.write(struct.pack('<i', self._modelCount))
         file.seek(20, os.SEEK_SET)
         file.write(struct.pack('<i', self._firstStep+(self._modelCount-1)*self._interval))
-        # Write the data.
-
-        file.seek(0, os.SEEK_END)
-        boxVectors = self._topology.getPeriodicBoxVectors()
-        if boxVectors is not None:
-            if periodicBoxVectors is not None:
-                boxVectors = periodicBoxVectors
-            elif unitCellDimensions is not None:
-                if is_quantity(unitCellDimensions):
-                    unitCellDimensions = unitCellDimensions.value_in_unit(nanometers)
-                boxVectors = (Vec3(unitCellDimensions[0], 0, 0), Vec3(0, unitCellDimensions[1], 0), Vec3(0, 0, unitCellDimensions[2]))*nanometers
-            (a_length, b_length, c_length, alpha, beta, gamma) = computeLengthsAndAngles(boxVectors)
-            a_length = a_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
-            b_length = b_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
-            c_length = c_length * 10.  # computeLengthsAndAngles returns unitless nanometers, but need angstroms here.
-            angle1 = math.sin(math.pi/2-gamma)
-            angle2 = math.sin(math.pi/2-beta)
-            angle3 = math.sin(math.pi/2-alpha)
-            file.write(struct.pack('<i6di', 48, a_length, angle1, b_length, angle2, angle3, c_length, 48))
-        length = struct.pack('<i', 4*len(positions))
-        for i in range(3):
-            file.write(length)
-            data = array.array('f', (10*x[i] for x in positions))
-            data.tofile(file)
-            file.write(length)
         try:
             file.flush()
         except AttributeError:
