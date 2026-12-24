@@ -252,32 +252,48 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
     }
     threads.syncThreads();
 
-    // Compute this thread's subset of interactions.
-
-    threadEnergy[threadIndex] = 0;
-    double& energy = threadEnergy[threadIndex];
+    // Accumulate energy locally so each thread only writes to its shared array slot once.
+    double energy = 0;
     float* forces = &(*threadForce)[threadIndex][0];
     for (auto& deriv : data.energyParamDerivs)
         deriv = 0.0;
     fvec4 boxSize(periodicBoxVectors[0][0], periodicBoxVectors[1][1], periodicBoxVectors[2][2], 0);
     fvec4 invBoxSize(recipBoxSize[0], recipBoxSize[1], recipBoxSize[2], 0);
     if (useInteractionGroups) {
-        // The user has specified interaction groups, so compute only the requested interactions.
-        
-        int start = threadIndex*groupInteractions.size()/numThreads;
-        int end = (threadIndex+1)*groupInteractions.size()/numThreads;
-        for (int i = start; i < end; i++) {
-            int atom1 = groupInteractions[i].first;
-            int atom2 = groupInteractions[i].second;
-            for (int j = 0; j < paramNames.size(); j++) {
-                data.particleParam[j*2] = atomParameters[atom1][j];
-                data.particleParam[j*2+1] = atomParameters[atom2][j];
-            }
-            for (int j = 0; j < computedValueNames.size(); j++) {
-                data.computedValues[j*2] = atomComputedValues[j][atom1];
-                data.computedValues[j*2+1] = atomComputedValues[j][atom2];
-            }
-            calculateOneIxn(atom1, atom2, data, forces, energy, boxSize, invBoxSize);
+        const int numParams = paramNames.size();
+        const bool useCutoff = cutoff;
+        const double cutoffSquared = useCutoff ? cutoffDistance*cutoffDistance : 0;
+        auto loadAtom = [&](int atom, int offset) {
+            for (int j = 0; j < numParams; j++)
+                data.particleParam[j*2+offset] = atomParameters[atom][j];
+            for (int j = 0; j < numComputedValues; j++)
+                data.computedValues[j*2+offset] = atomComputedValues[j][atom];
+        };
+
+        // Consecutive pairs often share the first atom.  Reuse its position, and
+        // load its parameters only when a partner passes the cutoff.  Each thread
+        // starts a new run even if the preceding thread ended on the same atom.
+        auto iter = groupInteractions.begin()+threadIndex*groupInteractions.size()/numThreads;
+        const auto end = groupInteractions.begin()+(threadIndex+1)*groupInteractions.size()/numThreads;
+        while (iter != end) {
+            int atom1 = iter->first;
+            fvec4 posI(posq+4*atom1);
+            bool firstAtomLoaded = false;
+            do {
+                int atom2 = iter->second;
+                ++iter;
+                fvec4 deltaR;
+                float r2;
+                getDeltaR(posI, fvec4(posq+4*atom2), deltaR, r2, boxSize, invBoxSize);
+                if (useCutoff && r2 >= cutoffSquared)
+                    continue;
+                if (!firstAtomLoaded) {
+                    loadAtom(atom1, 0);
+                    firstAtomLoaded = true;
+                }
+                loadAtom(atom2, 1);
+                evaluatePair(atom1, atom2, data, forces, energy, deltaR, r2);
+            } while (iter != end && iter->first == atom1);
         }
     }
     else {
@@ -314,6 +330,7 @@ void CpuCustomNonbondedForce::threadComputeForce(ThreadPool& threads, int thread
             }
         }
     }
+    threadEnergy[threadIndex] = energy;
 }
 
 void CpuCustomNonbondedForce::calculateOneIxn(int ii, int jj, ThreadData& data, 
@@ -327,6 +344,11 @@ void CpuCustomNonbondedForce::calculateOneIxn(int ii, int jj, ThreadData& data,
     getDeltaR(posI, posJ, deltaR, r2, boxSize, invBoxSize);
     if (cutoff && r2 >= cutoffDistance*cutoffDistance)
         return;
+    evaluatePair(ii, jj, data, forces, totalEnergy, deltaR, r2);
+}
+
+void CpuCustomNonbondedForce::evaluatePair(int ii, int jj, ThreadData& data,
+        float* forces, double& totalEnergy, fvec4 deltaR, float r2) {
     float r = sqrtf(r2);
     data.r = r;
 
