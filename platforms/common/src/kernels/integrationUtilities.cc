@@ -1138,14 +1138,37 @@ KERNEL void timeShiftVelocities(GLOBAL mixed4* RESTRICT velm, GLOBAL const mm_lo
 /**
  * Compute the total kinetic energy.
  */
-KERNEL void computeKineticEnergy(GLOBAL mixed4* RESTRICT velm, GLOBAL mixed* result) {
+/**
+ * First pass of the kinetic energy: each work group sums m*v^2 over a contiguous range of atoms.
+ */
+KERNEL void computeKineticEnergy(GLOBAL mixed4* RESTRICT velm, GLOBAL mixed* RESTRICT partialSums) {
     LOCAL mixed tempBuffer[KE_WORK_GROUP_SIZE];
+    const int start = (int) (GROUP_ID*((mm_long) NUM_ATOMS)/NUM_GROUPS);
+    const int end = (int) ((GROUP_ID+1)*((mm_long) NUM_ATOMS)/NUM_GROUPS);
     mixed sum = 0;
-    for (unsigned int index = LOCAL_ID; index < NUM_ATOMS; index += LOCAL_SIZE) {
+    for (int index = start+LOCAL_ID; index < end; index += LOCAL_SIZE) {
         mixed4 v = velm[index];
         if (v.w != 0)
             sum += (v.x*v.x+v.y*v.y+v.z*v.z)/v.w;
     }
+    tempBuffer[LOCAL_ID] = sum;
+    for (int i = 1; i < KE_WORK_GROUP_SIZE; i *= 2) {
+        SYNC_THREADS;
+        if (LOCAL_ID%(i*2) == 0 && LOCAL_ID+i < KE_WORK_GROUP_SIZE)
+            tempBuffer[LOCAL_ID] += tempBuffer[LOCAL_ID+i];
+    }
+    if (LOCAL_ID == 0)
+        partialSums[GROUP_ID] = tempBuffer[0];
+}
+
+/**
+ * Second pass: a single work group adds up the partial sums in a fixed order.
+ */
+KERNEL void sumKineticEnergy(GLOBAL const mixed* RESTRICT partialSums, int numPartialSums, GLOBAL mixed* RESTRICT result) {
+    LOCAL mixed tempBuffer[KE_WORK_GROUP_SIZE];
+    mixed sum = 0;
+    for (int index = LOCAL_ID; index < numPartialSums; index += LOCAL_SIZE)
+        sum += partialSums[index];
     tempBuffer[LOCAL_ID] = sum;
     for (int i = 1; i < KE_WORK_GROUP_SIZE; i *= 2) {
         SYNC_THREADS;
