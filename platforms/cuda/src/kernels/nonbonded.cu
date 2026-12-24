@@ -70,7 +70,9 @@ __device__ void saveSingleForce(int atom, real3 force, unsigned long long* force
  * a  p 2 3 4 5 6 7 8 1
  *
  * Tiles without exclusions read off directly from the neighbourlist interactingAtoms
- * and follows the same force accumulation method. If more there are more interactingTiles
+ * and follow a similar force accumulation method, except that each half of the warp
+ * processes half of the atoms in block 2.  Each thread holds two atoms from block 1,
+ * and the block 2 data rotates within each half warp. If more there are more interactingTiles
  * than the size of the neighbourlist initially allocated, the neighbourlist is rebuilt
  * and the full tileset is computed. This should happen on the first step, and very rarely 
  * afterwards.
@@ -287,7 +289,6 @@ extern "C" __global__ void computeNonbonded(
     
     while (pos < end) {
         const bool hasExclusions = false;
-        real3 force = make_real3(0);
         bool includeTile = true;
 
         // Extract the coordinates of this tile.
@@ -324,10 +325,17 @@ extern "C" __global__ void computeNonbonded(
         includeTile = (skipTiles[currentSkipIndex] != pos);
 #endif
         if (includeTile) {
-            unsigned int atom1 = x*TILE_SIZE + tgx;
-            // Load atom data for this tile.
-            real4 posq1 = posq[atom1];
-            LOAD_ATOM1_PARAMETERS
+            // Load atom data for this tile.  The tile is processed as two half-warp tiles of TILE_SIZE by TILE_SIZE/2
+            // interactions.  Each thread holds two atoms from block x (halfIndex and halfIndex+TILE_SIZE/2) and one
+            // atom j, which rotates within its half warp.  Each shuffle of atom j's data therefore serves two
+            // interactions.
+            const unsigned int halfStart = tgx & (TILE_SIZE/2);
+            const unsigned int halfIndex = tgx - halfStart;
+            const unsigned int srcLane = halfStart + ((halfIndex+1) & (TILE_SIZE/2-1));
+            const unsigned int atom1Pair[2] = {x*TILE_SIZE + halfIndex, x*TILE_SIZE + halfIndex + TILE_SIZE/2};
+            real4 posq1Pair[2] = {posq[atom1Pair[0]], posq[atom1Pair[1]]};
+            LOAD_ATOM1_PARAMETERS_PAIR
+            real3 force1Pair[2] = {make_real3(0), make_real3(0)};
 #ifdef USE_NEIGHBOR_LIST
             unsigned int j = interactingAtoms[pos*TILE_SIZE+tgx];
 #else
@@ -354,108 +362,127 @@ extern "C" __global__ void computeNonbonded(
                 // The box is small enough that we can just translate all the atoms into a single periodic
                 // box, then skip having to apply periodic boundary conditions later.
                 real4 blockCenterX = blockCenter[x];
-                APPLY_PERIODIC_TO_POS_WITH_CENTER(posq1, blockCenterX)
+                APPLY_PERIODIC_TO_POS_WITH_CENTER(posq1Pair[0], blockCenterX)
+                APPLY_PERIODIC_TO_POS_WITH_CENTER(posq1Pair[1], blockCenterX)
                 APPLY_PERIODIC_TO_POS_WITH_CENTER(shflPosq, blockCenterX)
-                unsigned int tj = tgx;
-                for (j = 0; j < TILE_SIZE; j++) {
-                    int atom2 = tbx+tj;
-                    real4 posq2 = shflPosq; 
-                    real3 delta = make_real3(posq2.x-posq1.x, posq2.y-posq1.y, posq2.z-posq1.z);
-                    real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;
-                    real invR = RSQRT(r2);
-                    real r = r2*invR;
-                    LOAD_ATOM2_PARAMETERS
-                    atom2 = atomIndices[tbx+tj];
+                unsigned int tj = halfIndex;
+                for (j = 0; j < TILE_SIZE/2; j++) {
+                    #pragma unroll
+                    for (int k = 0; k < 2; k++) {
+                        unsigned int atom1 = atom1Pair[k];
+                        real4 posq1 = posq1Pair[k];
+                        SELECT_ATOM1_PARAMETERS
+                        int atom2 = atomIndices[tbx+halfStart+tj];
+                        real4 posq2 = shflPosq;
+                        real3 delta = make_real3(posq2.x-posq1.x, posq2.y-posq1.y, posq2.z-posq1.z);
+                        real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;
+                        real invR = RSQRT(r2);
+                        real r = r2*invR;
+                        LOAD_ATOM2_PARAMETERS
 #ifdef USE_SYMMETRIC
-                    real dEdR = 0.0f;
+                        real dEdR = 0.0f;
 #else
-                    real3 dEdR1 = make_real3(0);
-                    real3 dEdR2 = make_real3(0);
+                        real3 dEdR1 = make_real3(0);
+                        real3 dEdR2 = make_real3(0);
 #endif
 #ifdef USE_EXCLUSIONS
-                    bool isExcluded = (atom1 >= NUM_ATOMS || atom2 >= NUM_ATOMS);
+                        bool isExcluded = (atom1 >= NUM_ATOMS || atom2 >= NUM_ATOMS);
 #endif
-                    real tempEnergy = 0.0f;
-                    const real interactionScale = 1.0f;
-                    COMPUTE_INTERACTION
-                    energy += tempEnergy;
+                        real tempEnergy = 0.0f;
+                        const real interactionScale = 1.0f;
+                        COMPUTE_INTERACTION
+                        energy += tempEnergy;
 #ifdef INCLUDE_FORCES
 #ifdef USE_SYMMETRIC
-                    delta *= dEdR;
-                    force.x -= delta.x;
-                    force.y -= delta.y;
-                    force.z -= delta.z;
-                    shflForce.x += delta.x;
-                    shflForce.y += delta.y;
-                    shflForce.z += delta.z;
+                        delta *= dEdR;
+                        force1Pair[k].x -= delta.x;
+                        force1Pair[k].y -= delta.y;
+                        force1Pair[k].z -= delta.z;
+                        shflForce.x += delta.x;
+                        shflForce.y += delta.y;
+                        shflForce.z += delta.z;
 #else // !USE_SYMMETRIC
-                    force.x -= dEdR1.x;
-                    force.y -= dEdR1.y;
-                    force.z -= dEdR1.z;
-                    shflForce.x += dEdR2.x;
-                    shflForce.y += dEdR2.y;
-                    shflForce.z += dEdR2.z;
+                        force1Pair[k].x -= dEdR1.x;
+                        force1Pair[k].y -= dEdR1.y;
+                        force1Pair[k].z -= dEdR1.z;
+                        shflForce.x += dEdR2.x;
+                        shflForce.y += dEdR2.y;
+                        shflForce.z += dEdR2.z;
 #endif // end USE_SYMMETRIC
 #endif
-                    SHUFFLE_WARP_DATA
-                    tj = (tj + 1) & (TILE_SIZE - 1);
+                    }
+                    SHUFFLE_HALF_WARP_DATA
+                    tj = (tj + 1) & (TILE_SIZE/2 - 1);
                 }
             }
             else
 #endif
             {
                 // We need to apply periodic boundary conditions separately for each interaction.
-                unsigned int tj = tgx;
-                for (j = 0; j < TILE_SIZE; j++) {
-                    int atom2 = tbx+tj;
-                    real4 posq2 = shflPosq;
-                    real3 delta = make_real3(posq2.x-posq1.x, posq2.y-posq1.y, posq2.z-posq1.z);
+                unsigned int tj = halfIndex;
+                for (j = 0; j < TILE_SIZE/2; j++) {
+                    #pragma unroll
+                    for (int k = 0; k < 2; k++) {
+                        unsigned int atom1 = atom1Pair[k];
+                        real4 posq1 = posq1Pair[k];
+                        SELECT_ATOM1_PARAMETERS
+                        int atom2 = atomIndices[tbx+halfStart+tj];
+                        real4 posq2 = shflPosq;
+                        real3 delta = make_real3(posq2.x-posq1.x, posq2.y-posq1.y, posq2.z-posq1.z);
 #ifdef USE_PERIODIC
-                    APPLY_PERIODIC_TO_DELTA(delta)
+                        APPLY_PERIODIC_TO_DELTA(delta)
 #endif
-                    real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;
-                    real invR = RSQRT(r2);
-                    real r = r2*invR;
-                    LOAD_ATOM2_PARAMETERS
-                    atom2 = atomIndices[tbx+tj];
+                        real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;
+                        real invR = RSQRT(r2);
+                        real r = r2*invR;
+                        LOAD_ATOM2_PARAMETERS
 #ifdef USE_SYMMETRIC
-                    real dEdR = 0.0f;
+                        real dEdR = 0.0f;
 #else
-                    real3 dEdR1 = make_real3(0);
-                    real3 dEdR2 = make_real3(0);
+                        real3 dEdR1 = make_real3(0);
+                        real3 dEdR2 = make_real3(0);
 #endif
 #ifdef USE_EXCLUSIONS
-                    bool isExcluded = (atom1 >= NUM_ATOMS || atom2 >= NUM_ATOMS);
+                        bool isExcluded = (atom1 >= NUM_ATOMS || atom2 >= NUM_ATOMS);
 #endif
-                    real tempEnergy = 0.0f;
-                    const real interactionScale = 1.0f;
-                    COMPUTE_INTERACTION
-                    energy += tempEnergy;
+                        real tempEnergy = 0.0f;
+                        const real interactionScale = 1.0f;
+                        COMPUTE_INTERACTION
+                        energy += tempEnergy;
 #ifdef INCLUDE_FORCES
 #ifdef USE_SYMMETRIC
-                    delta *= dEdR;
-                    force.x -= delta.x;
-                    force.y -= delta.y;
-                    force.z -= delta.z;
-                    shflForce.x += delta.x;
-                    shflForce.y += delta.y;
-                    shflForce.z += delta.z;
+                        delta *= dEdR;
+                        force1Pair[k].x -= delta.x;
+                        force1Pair[k].y -= delta.y;
+                        force1Pair[k].z -= delta.z;
+                        shflForce.x += delta.x;
+                        shflForce.y += delta.y;
+                        shflForce.z += delta.z;
 #else // !USE_SYMMETRIC
-                    force.x -= dEdR1.x;
-                    force.y -= dEdR1.y;
-                    force.z -= dEdR1.z;
-                    shflForce.x += dEdR2.x;
-                    shflForce.y += dEdR2.y;
-                    shflForce.z += dEdR2.z;
+                        force1Pair[k].x -= dEdR1.x;
+                        force1Pair[k].y -= dEdR1.y;
+                        force1Pair[k].z -= dEdR1.z;
+                        shflForce.x += dEdR2.x;
+                        shflForce.y += dEdR2.y;
+                        shflForce.z += dEdR2.z;
 #endif // end USE_SYMMETRIC
 #endif
-                    SHUFFLE_WARP_DATA
-                    tj = (tj + 1) & (TILE_SIZE - 1);
+                    }
+                    SHUFFLE_HALF_WARP_DATA
+                    tj = (tj + 1) & (TILE_SIZE/2 - 1);
                 }
             }
 
-            // Write results.
+            // Write results.  Each half warp has computed part of the force on every atom of block x, so first
+            // combine them to get the total force on atom x*TILE_SIZE+tgx.  The atom j data has rotated back to the
+            // thread that loaded it.
 #ifdef INCLUDE_FORCES
+            unsigned int atom1 = x*TILE_SIZE + tgx;
+            real3 force = (halfStart == 0 ? force1Pair[0] : force1Pair[1]);
+            real3 otherForce = (halfStart == 0 ? force1Pair[1] : force1Pair[0]);
+            force.x += real_shfl(otherForce.x, tgx^(TILE_SIZE/2));
+            force.y += real_shfl(otherForce.y, tgx^(TILE_SIZE/2));
+            force.z += real_shfl(otherForce.z, tgx^(TILE_SIZE/2));
             atomicAdd(&forceBuffers[atom1], static_cast<unsigned long long>(realToFixedPoint(force.x)));
             atomicAdd(&forceBuffers[atom1+PADDED_NUM_ATOMS], static_cast<unsigned long long>(realToFixedPoint(force.y)));
             atomicAdd(&forceBuffers[atom1+2*PADDED_NUM_ATOMS], static_cast<unsigned long long>(realToFixedPoint(force.z)));

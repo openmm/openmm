@@ -31,6 +31,7 @@
 #include "openmm/common/ComputeSort.h"
 #include "openmm/common/NonbondedUtilities.h"
 #include <cuda.h>
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -122,7 +123,7 @@ public:
      * Get the number of energy buffers required for nonbonded forces.
      */
     int getNumEnergyBuffers() {
-        return numForceThreadBlocks*forceThreadBlockSize;
+        return std::max(numForceThreadBlocks, numInteractionThreadBlocks)*forceThreadBlockSize;
     }
     /**
      * Get whether a cutoff is being used.
@@ -329,7 +330,7 @@ private:
     std::map<int, std::string> groupKernelSource;
     double maxCutoff;
     bool useCutoff, usePeriodic, anyExclusions, usePadding, useNeighborList, forceRebuildNeighborList, canUsePairList, useLargeBlocks, hasInitializedParams;
-    int startTileIndex, startBlockIndex, numBlocks, maxExclusions, numForceThreadBlocks, forceThreadBlockSize, numAtoms, groupFlags, numBlockSizes, paramStartIndex;
+    int startTileIndex, startBlockIndex, numBlocks, maxExclusions, numForceThreadBlocks, numInteractionThreadBlocks, forceThreadBlockSize, numAtoms, groupFlags, numBlockSizes, paramStartIndex;
     unsigned int maxTiles, maxSinglePairs, tilesAfterReorder, singlePairsAfterReorder;
     long long numTiles;
     std::string kernelSource;
