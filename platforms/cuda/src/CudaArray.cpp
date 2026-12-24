@@ -64,10 +64,17 @@ void CudaArray::initialize(ComputeContext& context, size_t size, int elementSize
     this->name = name;
     ownsMemory = true;
     ContextSelector selector(*this->context);
-    CUresult result = cuMemAlloc(&pointer, size*elementSize);
+    size_t numBytes = size*elementSize;
+    CUresult result = cuMemAlloc(&pointer, numBytes);
     if (result != CUDA_SUCCESS) {
         std::stringstream str;
         str<<"Error creating array "<<name<<": "<<CudaContext::getErrorString(result)<<" ("<<result<<")";
+        if (result == CUDA_ERROR_OUT_OF_MEMORY) {
+            str<<"; requested "<<numBytes<<" bytes on device "<<this->context->getDeviceIndex();
+            size_t freeBytes = 0, totalBytes = 0;
+            if (cuMemGetInfo(&freeBytes, &totalBytes) == CUDA_SUCCESS)
+                str<<" ("<<freeBytes<<" free / "<<totalBytes<<" total bytes)";
+        }
         throw OpenMMException(str.str());
     }
 }
