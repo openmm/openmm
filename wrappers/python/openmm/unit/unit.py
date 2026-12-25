@@ -532,7 +532,7 @@ class ScaledUnit(object):
                 base_units[dim] = [bu, exponent]
             else:
                 base_units[dim][1] += exponent
-                self.factor *= base_units[dim][0].conversion_factor_to(bu)
+                self.factor *= bu.conversion_factor_to(base_units[dim][0])**exponent
         for sbu, exponent in master.iter_scaled_units():
             self.factor *= sbu.factor**exponent
         self.base_units = base_units

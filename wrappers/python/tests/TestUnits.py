@@ -283,6 +283,12 @@ class TestUnits(QuantityTestCase):
         self.assertAlmostEqualQuantities(v * w, 6.0 * u.nanometer**2)
         self.assertAlmostEqualQuantities(v / w * u.nanometer, 1.5 * u.nanometer)
 
+    def testPoundPerSquareInch(self):
+        """ Tests psi, a ScaledUnit whose definition mixes inches and meters """
+        self.assertAlmostEqual((1*u.psi).value_in_unit(u.pascal), 6894.757, delta=1.0)
+        # It must agree with the same quantity written without the named unit
+        self.assertAlmostEqualQuantities(1*u.psi, 1*u.pound_force/u.inch**2)
+
     def testCollectionQuantityOperations(self):
         """ Tests that Quantity collections behave correctly """
         # Tests that __getitem__ returns a unit
