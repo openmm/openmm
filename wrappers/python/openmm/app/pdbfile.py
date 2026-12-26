@@ -49,7 +49,17 @@ class PDBFile(object):
 
     This class also provides methods for creating PDB files.  To write a file containing a single model, call
     writeFile().  You also can create files that contain multiple models.  To do this, first call writeHeader(),
-    then writeModel() once for each model in the file, and finally writeFooter() to complete the file."""
+    then writeModel() once for each model in the file, and finally writeFooter() to complete the file.
+
+    The PDB format stores atom serial numbers in columns 7-11 and residue sequence numbers in columns 23-26.
+    Their decimal limits are 99,999 and 9,999, respectively.  When it generates these identifiers, OpenMM uses an
+    uppercase hexadecimal extension for larger values: atom serial 100,000 is written as ``A0000`` and residue
+    sequence number 10,000 as ``A000``.  This supports atom serials up to 493,215 and residue sequence numbers up
+    to 34,575.  Larger values wrap around, so the identifiers are no longer unique.
+
+    OpenMM's reader recognizes this extension, including in CONECT records, but it is not part of the PDB
+    standard.  Other programs may reject or misinterpret files that use it.  For large structures, or when files
+    need to be exchanged with other programs, use :class:`PDBxFile` or :class:`PDBxReporter` instead."""
 
     _residueNameReplacements = {}
     _atomNameReplacements = {}

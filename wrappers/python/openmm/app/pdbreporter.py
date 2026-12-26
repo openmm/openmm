@@ -37,6 +37,10 @@ class PDBReporter(object):
     """PDBReporter outputs a series of frames from a Simulation to a PDB file.
 
     To use it, create a PDBReporter, then add it to the Simulation's list of reporters.
+
+    PDB files have restrictions on the number of atoms and residues they can represent.  For large systems, or
+    when files need to be exchanged with other programs, use :class:`PDBxReporter` instead.  See :class:`PDBFile`
+    for details of OpenMM's hexadecimal identifier extension.
     """
 
     def __init__(self, file, reportInterval, enforcePeriodicBox=None, atomSubset=None):
