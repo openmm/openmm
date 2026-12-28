@@ -2401,8 +2401,11 @@ double CommonCalcGayBerneForceKernel::execute(ContextImpl& context, bool include
             maxNeighborBlocks = (int) ceil((*count)*1.1);
             neighbors.resize(maxNeighborBlocks*32);
             neighborIndex.resize(maxNeighborBlocks);
+            cc.clearBuffer(neighborBlockCount);
+            neighborsKernel->setArg(1, maxNeighborBlocks);
             neighborsKernel->setArg(10, neighbors);
             neighborsKernel->setArg(11, neighborIndex);
+            forceKernel->setArg(16, maxNeighborBlocks);
             forceKernel->setArg(17, neighbors);
             forceKernel->setArg(18, neighborIndex);
         }

@@ -292,6 +292,43 @@ void testExceptions() {
     ASSERT_EQUAL_VEC(Vec3(expectedForce*expectedScale, 0, 0), state.getForces()[3], 1e-5);
 }
 
+void testManyNeighbors() {
+    // Use a cutoff large enough that the initial memory allocated for the neighbor list is too small.
+
+    int gridSize = 10;
+    double spacing = 0.3;
+    double boxSize = gridSize*spacing;
+    int numParticles = gridSize*gridSize*gridSize;
+    GayBerneForce* force = new GayBerneForce();
+    force->setNonbondedMethod(GayBerneForce::CutoffPeriodic);
+    force->setCutoffDistance(1.05);
+    vector<Vec3> positions;
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(boxSize, 0, 0), Vec3(0, boxSize, 0), Vec3(0, 0, boxSize));
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        force->addParticle(0.2, 0.5, -1, -1, 0.2, 0.2, 0.2, 1.0, 1.0, 1.0);
+    }
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(0, sfmt);
+    for (int i = 0; i < gridSize; i++)
+        for (int j = 0; j < gridSize; j++)
+            for (int k = 0; k < gridSize; k++)
+                positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
+    system.addForce(force);
+    VerletIntegrator integrator1(0.001);
+    VerletIntegrator integrator2(0.001);
+    Context context1(system, integrator1, Platform::getPlatform("Reference"));
+    Context context2(system, integrator2, platform);
+    context1.setPositions(positions);
+    context2.setPositions(positions);
+    State state1 = context1.getState(State::Forces | State::Energy);
+    State state2 = context2.getState(State::Forces | State::Energy);
+    ASSERT_EQUAL_TOL(state1.getPotentialEnergy(), state2.getPotentialEnergy(), 1e-4);
+    for (int i = 0; i < numParticles; i++)
+        ASSERT_EQUAL_VEC(state1.getForces()[i], state2.getForces()[i], 1e-3);
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -302,6 +339,7 @@ int main(int argc, char* argv[]) {
         testEnergyConservation();
         testForcesMatchEnergy();
         testExceptions();
+        testManyNeighbors();
         runPlatformTests();
     }
     catch(const exception& e) {
