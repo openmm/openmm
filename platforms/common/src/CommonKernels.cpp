@@ -2285,11 +2285,15 @@ void CommonCalcGayBerneForceKernel::initialize(const System& system, const GayBe
     map<string, string> defines;
     defines["USE_SWITCH"] = (useCutoff && force.getUseSwitchingFunction() ? "1" : "0");
     double cutoff = force.getCutoffDistance();
+    defines["CUTOFF"] = cc.doubleToString(cutoff);
     defines["CUTOFF_SQUARED"] = cc.doubleToString(cutoff*cutoff);
     if (useCutoff) {
         defines["USE_CUTOFF"] = 1;
-        if (usePeriodic)
+        if (usePeriodic) {
             defines["USE_PERIODIC"] = "1";
+            if (cc.getBoxIsTriclinic())
+                defines["TRICLINIC"] = "1";
+        }
 
         // Compute the switching coefficients.
 
@@ -2865,6 +2869,8 @@ void CommonCalcLCPOForceKernel::initialize(const System& system, const LCPOForce
     defines["WARP_SIZE"] = cc.intToString(32);
     if (usePeriodic) {
         defines["USE_PERIODIC"] = "1";
+        if (cc.getBoxIsTriclinic())
+            defines["TRICLINIC"] = "1";
     }
     ComputeProgram program = cc.compileProgram(CommonKernelSources::lcpo, defines);
     condensePosKernel = program->createKernel("condensePos");

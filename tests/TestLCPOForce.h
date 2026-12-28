@@ -809,6 +809,45 @@ void testPeriodicShape(bool triclinic) {
     }
 }
 
+void testLargeSystemTriclinic() {
+    // Particles are ordered on a grid, so blocks of consecutive particles are long in some directions and
+    // short in others.  For a triclinic box, the nearest periodic copy of a block's center is then not
+    // always the copy that contains the nearest particles.
+
+    int gridSize = 10;
+    double spacing = 0.3;
+    double boxSize = gridSize*spacing;
+    int numParticles = gridSize*gridSize*gridSize;
+    LCPOForce* force = new LCPOForce();
+    force->setUsesPeriodicBoundaryConditions(true);
+    vector<Vec3> positions;
+    System system;
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        force->addParticle(0.25, 0.5, -0.1, -0.005, 0.005);
+    }
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(0, sfmt);
+    for (int i = 0; i < gridSize; i++)
+        for (int j = 0; j < gridSize; j++)
+            for (int k = 0; k < gridSize; k++)
+                positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
+    system.setDefaultPeriodicBoxVectors(Vec3(boxSize, 0, 0), Vec3(0.35*boxSize, boxSize, 0), Vec3(0.27*boxSize, -0.42*boxSize, boxSize));
+    system.addForce(force);
+    VerletIntegrator integrator1(0.001);
+    VerletIntegrator integrator2(0.001);
+    ReferencePlatform refPlatform;
+    Context context1(system, integrator1, refPlatform);
+    Context context2(system, integrator2, platform);
+    context1.setPositions(positions);
+    context2.setPositions(positions);
+    State state1 = context1.getState(State::Forces | State::Energy);
+    State state2 = context2.getState(State::Forces | State::Energy);
+    ASSERT_EQUAL_TOL(state1.getPotentialEnergy(), state2.getPotentialEnergy(), 1e-4);
+    for (int i = 0; i < numParticles; i++)
+        ASSERT_EQUAL_VEC(state1.getForces()[i], state2.getForces()[i], 1e-3);
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -828,6 +867,7 @@ int main(int argc, char* argv[]) {
         testUpdateInContext();
         testPeriodicShape(false);
         testPeriodicShape(true);
+        testLargeSystemTriclinic();
         runPlatformTests();
     }
     catch(const exception& e) {

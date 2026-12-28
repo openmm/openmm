@@ -367,8 +367,11 @@ void CommonCalcCustomManyParticleForceKernel::initialize(const System& system, c
     map<string, string> defines;
     if (nonbondedMethod != NoCutoff)
         defines["USE_CUTOFF"] = "1";
-    if (nonbondedMethod == CutoffPeriodic)
+    if (nonbondedMethod == CutoffPeriodic) {
         defines["USE_PERIODIC"] = "1";
+        if (cc.getBoxIsTriclinic())
+            defines["TRICLINIC"] = "1";
+    }
     if (centralParticleMode)
         defines["USE_CENTRAL_PARTICLE"] = "1";
     if (hasTypeFilters)
@@ -378,6 +381,7 @@ void CommonCalcCustomManyParticleForceKernel::initialize(const System& system, c
     defines["NUM_ATOMS"] = cc.intToString(cc.getNumAtoms());
     defines["PADDED_NUM_ATOMS"] = cc.intToString(cc.getPaddedNumAtoms());
     defines["M_PI"] = cc.doubleToString(M_PI);
+    defines["CUTOFF"] = cc.doubleToString(force.getCutoffDistance());
     defines["CUTOFF_SQUARED"] = cc.doubleToString(force.getCutoffDistance()*force.getCutoffDistance());
     defines["TILE_SIZE"] = cc.intToString(32);
     defines["NUM_BLOCKS"] = cc.intToString(numAtomBlocks);

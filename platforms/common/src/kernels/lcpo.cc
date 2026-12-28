@@ -152,6 +152,14 @@ KERNEL void findNeighbors(real4 periodicBoxSize, real4 invPeriodicBoxSize,
                 blockDelta.y = max((real) 0, fabs(blockDelta.y) - blockSize1.y - blockSize2.y);
                 blockDelta.z = max((real) 0, fabs(blockDelta.z) - blockSize1.z - blockSize2.z);
                 includeBlock2 &= (blockDelta.x * blockDelta.x + blockDelta.y * blockDelta.y + blockDelta.z * blockDelta.z < cutoffSquared);
+#ifdef TRICLINIC
+                // The calculation to find the nearest periodic copy is only guaranteed to work if the nearest copy is less than half a box width away.
+                // If there's any possibility we might have missed it, do a detailed check.
+
+                real cutoff = SQRT(cutoffSquared);
+                if (0.5f * periodicBoxSize.z - blockSize1.z - blockSize2.z < cutoff || 0.5f * periodicBoxSize.y - blockSize1.y - blockSize2.y < cutoff)
+                    includeBlock2 = true;
+#endif
             }
 
             // Each thread now loops over any blocks we identified as

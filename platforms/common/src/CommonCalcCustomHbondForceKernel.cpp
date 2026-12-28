@@ -430,10 +430,14 @@ void CommonCalcCustomHbondForceKernel::initialize(const System& system, const Cu
     defines["THREAD_BLOCK_SIZE"] = "128";
     if (force.getNonbondedMethod() != CustomHbondForce::NoCutoff) {
         defines["USE_CUTOFF"] = "1";
+        defines["CUTOFF"] = cc.doubleToString(force.getCutoffDistance());
         defines["CUTOFF_SQUARED"] = cc.doubleToString(force.getCutoffDistance()*force.getCutoffDistance());
     }
-    if (force.getNonbondedMethod() != CustomHbondForce::NoCutoff && force.getNonbondedMethod() != CustomHbondForce::CutoffNonPeriodic)
+    if (force.getNonbondedMethod() != CustomHbondForce::NoCutoff && force.getNonbondedMethod() != CustomHbondForce::CutoffNonPeriodic) {
         defines["USE_PERIODIC"] = "1";
+        if (cc.getBoxIsTriclinic())
+            defines["TRICLINIC"] = "1";
+    }
     if (force.getNumExclusions() > 0)
         defines["USE_EXCLUSIONS"] = "1";
     if (useBoundingBoxes)
