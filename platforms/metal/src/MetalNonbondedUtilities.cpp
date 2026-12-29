@@ -241,7 +241,7 @@ void MetalNonbondedUtilities::initialize(const System& system) {
             maxTiles = 1;
         maxSinglePairs = 5*numAtoms;
         interactingTiles.initialize<int>(context, maxTiles, "interactingTiles");
-        interactingAtoms.initialize<int>(context, MetalContext::TileSize*maxTiles, "interactingAtoms");
+        interactingAtoms.initialize<int>(context, MetalContext::TileSize*(size_t) maxTiles, "interactingAtoms");
         interactionCount.initialize<unsigned int>(context, 2, "interactionCount");
         singlePairs.initialize<mm_int2>(context, maxSinglePairs, "singlePairs");
         blockCenter.initialize<mm_float4>(context, numAtomBlocks, "blockCenter");

@@ -54,7 +54,7 @@ KERNEL void computeInteractionGroups(
     const unsigned int startTile = (unsigned int) (useNeighborList ? wl*numGroupTiles[0]/totalWarps : FIRST_TILE+wl*(LAST_TILE-FIRST_TILE)/totalWarps);
     const unsigned int endTile = (unsigned int) (useNeighborList ? (wl+1)*numGroupTiles[0]/totalWarps : FIRST_TILE+(wl+1)*(LAST_TILE-FIRST_TILE)/totalWarps);
     for (int tile = startTile; tile < endTile; tile++) {
-        const int4 atomData = groupData[TILE_SIZE*tile+tgx];
+        const int4 atomData = groupData[TILE_SIZE*(mm_long)tile+tgx];
         const int atom1 = atomData.x;
         const int atom2 = atomData.y;
         const int rangeStart = atomData.z&0xFFFF;
@@ -159,7 +159,7 @@ KERNEL void buildNeighborList(GLOBAL int* RESTRICT rebuildNeighborList, GLOBAL i
     const unsigned int startTile = (unsigned int) (warp*(mm_ulong)NUM_TILES/totalWarps);
     const unsigned int endTile = (unsigned int) ((warp+1)*(mm_ulong)NUM_TILES/totalWarps);
     for (int tile = startTile; tile < endTile; tile++) {
-        const int4 atomData = groupData[TILE_SIZE*tile+tgx];
+        const int4 atomData = groupData[TILE_SIZE*(mm_long)tile+tgx];
         const int atom1 = atomData.x;
         const int atom2 = atomData.y;
         const int rangeStart = atomData.z&0xFFFF;
@@ -193,7 +193,7 @@ KERNEL void buildNeighborList(GLOBAL int* RESTRICT rebuildNeighborList, GLOBAL i
             if (tgx == 0)
                 tileIndex[local_warp] = ATOMIC_ADD(numGroupTiles, 1);
             SYNC_WARPS;
-            filteredGroupData[TILE_SIZE*tileIndex[local_warp]+tgx] = atomData;
+            filteredGroupData[TILE_SIZE*(mm_long)tileIndex[local_warp]+tgx] = atomData;
         }
     }
 }
