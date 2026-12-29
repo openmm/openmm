@@ -210,6 +210,46 @@ class TestPdbxFile(unittest.TestCase):
             self.assertEqual(id, res.id)
             self.assertEqual(code, res.insertionCode)
 
+    def testInsertionCodeAltLoc(self):
+        """Test alternate locations in a residue that differs from the previous one only by insertion code."""
+        text = """data_test
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+_atom_site.pdbx_PDB_model_num
+ATOM 1 C CA . SER H 1 ? 1.0 0.0 0.0 52 H 1
+ATOM 2 C CA A PRO H 2 A 2.0 0.0 0.0 52 H 1
+ATOM 3 C CA B PRO H 2 A 3.0 0.0 0.0 52 H 1
+"""
+        pdbx = PDBxFile(StringIO(text))
+        residues = [(r.name, r.id, r.insertionCode) for r in pdbx.topology.residues()]
+        self.assertEqual([('SER', '52', ''), ('PRO', '52', 'A')], residues)
+
+    def testInsertionCodeBonds(self):
+        """Test that bonds to residues with insertion codes survive a round trip."""
+        for target in (1, 2):
+            topology = Topology()
+            chain = topology.addChain('H')
+            atoms = [topology.addAtom('SG', elem.sulfur, topology.addResidue('CYS', chain, id, code))
+                     for id, code in (('10', ''), ('52', ''), ('52', 'A'))]
+            topology.addBond(atoms[0], atoms[target])
+            output = StringIO()
+            PDBxFile.writeFile(topology, [Vec3(i, 0, 0) for i in range(3)]*nanometers, output, keepIds=True)
+            pdbx = PDBxFile(StringIO(output.getvalue()))
+            self.assertEqual([(0, target)], [(a.index, b.index) for a, b in pdbx.topology.bonds()])
+
     def testWaterAltLoc(self):
         """Waters that carry label_alt_id must not be dropped (GH#5521)."""
         pdbx = PDBxFile('systems/water_altlocs.cif')

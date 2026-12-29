@@ -120,9 +120,16 @@ class PDBxFile(object):
         atomsInResidue = set()
         models = []
         for row in atomData.getRowList():
+            if resInsertionCol == -1:
+                insertionCode = ''
+            else:
+                insertionCode = row[resInsertionCol]
+            if insertionCode in ('.', '?'):
+                insertionCode = ''
             # auth_seq_id when present. Waters share label_seq_id '.', so they
-            # would otherwise collapse onto one atom (GH#5521).
-            atomKey = ((row[resNumCol], row[chainIdCol], row[atomNameCol]))
+            # would otherwise collapse onto one atom (GH#5521).  auth_seq_id is only
+            # unique in combination with the insertion code.
+            atomKey = (row[resNumCol], insertionCode, row[chainIdCol], row[atomNameCol])
             model = ('1' if modelCol == -1 else row[modelCol])
             if model not in models:
                 models.append(model)
@@ -135,12 +142,6 @@ class PDBxFile(object):
             if modelIndex == 0:
                 # This row defines a new atom.
 
-                if resInsertionCol == -1:
-                    insertionCode = ''
-                else:
-                    insertionCode = row[resInsertionCol]
-                if insertionCode in ('.', '?'):
-                    insertionCode = ''
                 if lastChainId != row[chainIdCol] or (altChainIdCol != -1 and lastAltChainId != row[altChainIdCol]):
                     # The start of a new chain.
                     chain = top.addChain(row[chainIdCol])
@@ -214,13 +215,17 @@ class PDBxFile(object):
             atom2Col = connectData.getAttributeIndex('ptnr2_label_atom_id')
             asym1Col = connectData.getAttributeIndex('ptnr1_label_asym_id')
             asym2Col = connectData.getAttributeIndex('ptnr2_label_asym_id')
+            ins1Col = connectData.getAttributeIndex('pdbx_ptnr1_PDB_ins_code')
+            ins2Col = connectData.getAttributeIndex('pdbx_ptnr2_PDB_ins_code')
             typeCol = connectData.getAttributeIndex('conn_type_id')
             connectBonds = []
             for row in connectData.getRowList():
                 type = row[typeCol][:6].lower()
                 if type in ('covale', 'disulf', 'modres'):
-                    key1 = (row[res1Col], row[asym1Col], row[atom1Col])
-                    key2 = (row[res2Col], row[asym2Col], row[atom2Col])
+                    ins1 = ('' if ins1Col == -1 or row[ins1Col] in ('.', '?') else row[ins1Col])
+                    ins2 = ('' if ins2Col == -1 or row[ins2Col] in ('.', '?') else row[ins2Col])
+                    key1 = (row[res1Col], ins1, row[asym1Col], row[atom1Col])
+                    key2 = (row[res2Col], ins2, row[asym2Col], row[atom2Col])
                     if key1 in atomTable and key2 in atomTable:
                         connectBonds.append((atomTable[key1], atomTable[key2]))
             if len(connectBonds) > 0:
@@ -380,17 +385,22 @@ class PDBxFile(object):
             print('_struct_conn.ptnr1_label_comp_id', file=file)
             print('_struct_conn.ptnr1_label_seq_id', file=file)
             print('_struct_conn.ptnr1_label_atom_id', file=file)
+            print('_struct_conn.pdbx_ptnr1_PDB_ins_code', file=file)
             print('_struct_conn.ptnr2_label_asym_id', file=file)
             print('_struct_conn.ptnr2_label_comp_id', file=file)
             print('_struct_conn.ptnr2_label_seq_id', file=file)
             print('_struct_conn.ptnr2_label_atom_id', file=file)
+            print('_struct_conn.pdbx_ptnr2_PDB_ins_code', file=file)
             chainIds = {}
             resIds = {}
+            resICs = defaultdict(lambda: '.')
             if keepIds:
                 for chain in topology.chains():
                     chainIds[chain] = chain.id
                 for res in topology.residues():
                     resIds[res] = res.id
+                    if res.insertionCode.strip():
+                        resICs[res] = res.insertionCode
             else:
                 for (chainIndex, chain) in enumerate(topology.chains()):
                     chainIds[chain] = chr(ord('A')+chainIndex%26)
@@ -401,9 +411,9 @@ class PDBxFile(object):
                     bondType = 'disulf'
                 else:
                     bondType = 'covale'
-                line = "bond%d %s %s %-4s %5s %-4s %s %-4s %5s %-4s"
-                print(line % (i+1, bondType, chainIds[atom1.residue.chain], atom1.residue.name, resIds[atom1.residue], atom1.name,
-                              chainIds[atom2.residue.chain], atom2.residue.name, resIds[atom2.residue], atom2.name), file=file)
+                line = "bond%d %s %s %-4s %5s %-4s %s %s %-4s %5s %-4s %s"
+                print(line % (i+1, bondType, chainIds[atom1.residue.chain], atom1.residue.name, resIds[atom1.residue], atom1.name, resICs[atom1.residue],
+                              chainIds[atom2.residue.chain], atom2.residue.name, resIds[atom2.residue], atom2.name, resICs[atom2.residue]), file=file)
             print('#', file=file)
 
         # Write the header for the atom coordinates.
