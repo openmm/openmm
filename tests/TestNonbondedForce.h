@@ -38,6 +38,7 @@
 #include "sfmt/SFMT.h"
 #include <iostream>
 #include <iomanip>
+#include <sstream>
 #include <vector>
 
 using namespace OpenMM;
@@ -1073,6 +1074,72 @@ void testParameterOffsets() {
     ASSERT_EQUAL_TOL(energy, context.getState(State::Energy).getPotentialEnergy(), 1e-5);
 }
 
+void testChangingOffsetParameter() {
+    // Compare a Context whose charges depend on a global parameter to ones with fixed charges.
+
+    const int numParticles = 60;
+    const double boxSize = 3.0;
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(boxSize, 0, 0), Vec3(0, boxSize, 0), Vec3(0, 0, boxSize));
+    NonbondedForce* force = new NonbondedForce();
+    force->setNonbondedMethod(NonbondedForce::PME);
+    force->setUseDispersionCorrection(false);
+    force->addGlobalParameter("p", 0.0);
+    vector<Vec3> positions;
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        force->addParticle(i%2 == 0 ? 0.5 : -0.5, 0.2, 0.1);
+        positions.push_back(Vec3(0.7*(i%4)+0.03*(i%7), 0.7*((i/4)%4)+0.04*(i%5), 0.7*(i/16)+0.05*(i%3)));
+    }
+    for (int i = 0; i < 5; i++)
+        force->addParticleParameterOffset("p", i, 0.4, 0.05, 0.3);
+    system.addForce(force);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    auto compare = [&](double p, int types) {
+        System fixedSystem;
+        fixedSystem.setDefaultPeriodicBoxVectors(Vec3(boxSize, 0, 0), Vec3(0, boxSize, 0), Vec3(0, 0, boxSize));
+        NonbondedForce* fixedForce = new NonbondedForce();
+        fixedForce->setNonbondedMethod(NonbondedForce::PME);
+        fixedForce->setUseDispersionCorrection(false);
+        for (int i = 0; i < numParticles; i++) {
+            double scale = (i < 5 ? p : 0.0);
+            fixedSystem.addParticle(1.0);
+            fixedForce->addParticle((i%2 == 0 ? 0.5 : -0.5)+0.4*scale, 0.2+0.05*scale, 0.1+0.3*scale);
+        }
+        fixedSystem.addForce(fixedForce);
+        VerletIntegrator fixedIntegrator(0.001);
+        Context fixedContext(fixedSystem, fixedIntegrator, platform);
+        fixedContext.setPositions(positions);
+        State expected = fixedContext.getState(types);
+        State state = context.getState(types);
+        if (types & State::Energy)
+            ASSERT_EQUAL_TOL(expected.getPotentialEnergy(), state.getPotentialEnergy(), 1e-4);
+        if (types & State::Forces)
+            for (int i = 0; i < numParticles; i++)
+                ASSERT_EQUAL_VEC(expected.getForces()[i], state.getForces()[i], 1e-3);
+    };
+
+    // Change the parameter between evaluations that do and do not include energy.
+
+    context.setParameter("p", 0.8);
+    compare(0.8, State::Forces);
+    compare(0.8, State::Forces);
+    compare(0.8, State::Energy);
+    stringstream checkpoint(ios_base::out | ios_base::in | ios_base::binary);
+    context.createCheckpoint(checkpoint);
+    context.setParameter("p", 0.3);
+    compare(0.3, State::Energy);
+    compare(0.3, State::Forces);
+
+    // Load a checkpoint made with a different value, then go back to the value used by the last evaluation.
+
+    context.loadCheckpoint(checkpoint);
+    context.setParameter("p", 0.3);
+    compare(0.3, State::Forces);
+}
+
 void testEwaldExceptions() {
     // Create a minimal system using LJPME.
 
@@ -1279,6 +1346,7 @@ int main(int argc, char* argv[]) {
         testSwitchingFunction(NonbondedForce::PME);
         testTwoForces();
         testParameterOffsets();
+        testChangingOffsetParameter();
         testEwaldExceptions();
         testDirectAndReciprocal();
         runPlatformTests();
