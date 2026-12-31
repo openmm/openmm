@@ -149,7 +149,7 @@ protected:
     ComputeKernel ccmaDirectionsKernel, ccmaPosForceKernel, ccmaVelForceKernel;
     ComputeKernel ccmaMultiplyKernel, ccmaUpdateKernel, ccmaFullKernel;
     ComputeKernel vsitePositionKernel, vsiteForceKernel, vsiteSaveForcesKernel;
-    ComputeKernel randomKernel, timeShiftKernel, kineticEnergyKernel;
+    ComputeKernel randomKernel, timeShiftKernel, kineticEnergyKernel, kineticEnergySumKernel;
     ComputeArray posDelta;
     ComputeArray settleAtoms;
     ComputeArray settleParams;
@@ -176,8 +176,8 @@ protected:
     ComputeArray vsiteLocalCoordsPos, vsiteLocalCoordsStartIndex;
     ComputeArray vsiteSymmetryAtoms, vsiteSymmetryMatrix, vsiteSymmetryOffset, vsiteSymmetryUseBox;
     ComputeArray vsiteStage;
-    ComputeArray kineticEnergy;
-    int randomPos, lastSeed, numVsites, numVsiteStages, keWorkGroupSize;
+    ComputeArray kineticEnergy, kineticEnergyPartialSums;
+    int randomPos, lastSeed, numVsites, numVsiteStages, keWorkGroupSize, keNumGroups;
     bool hasOverlappingVsites;
     mm_double2 lastStepSize;
     struct ShakeCluster;
