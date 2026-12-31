@@ -26,7 +26,8 @@ typedef struct ALIGN {
         real padding1[3]; // Prevent bank conflicts because the aligned size is 128
     #endif
 #endif
-    float thole, damp;
+    float thole;
+    real damp;
 } AtomData;
 
 #ifdef USE_GK
@@ -43,7 +44,7 @@ inline DEVICE AtomData loadAtomData(int atom, GLOBAL const real4* RESTRICT posq,
     data.inducedDipole = make_real3(inducedDipole[3*atom], inducedDipole[3*atom+1], inducedDipole[3*atom+2]);
     data.inducedDipolePolar = make_real3(inducedDipolePolar[3*atom], inducedDipolePolar[3*atom+1], inducedDipolePolar[3*atom+2]);
     float2 temp = dampingAndThole[atom];
-    data.damp = temp.x;
+    data.damp = (temp.x == 0 ? 0 : RECIP((real) temp.x));
     data.thole = temp.y;
 #ifdef USE_GK
     data.inducedDipoleS = make_real3(inducedDipoleS[3*atom], inducedDipoleS[3*atom+1], inducedDipoleS[3*atom+2]);
@@ -149,66 +150,64 @@ inline DEVICE void saveAtomData(int index, AtomData data, GLOBAL mm_ulong* RESTR
 DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* atom2, real3 deltaR, bool isSelfInteraction) {
     if (isSelfInteraction)
         return;
-    real scale1, scale2, scale3;
     real r2 = dot(deltaR, deltaR);
-    if (r2 < CUTOFF_SQUARED) {
-        real rI = RSQRT(r2);
-        real r = RECIP(rI);
-        real rI2 = rI*rI;
+    if (r2 >= CUTOFF_SQUARED)
+        return;
+    real rI = RSQRT(r2);
+    real r = r2*rI;
+    real rI2 = rI*rI;
 
-        // calculate the error function damping terms
+    // calculate the error function damping terms
 
-        real ralpha = EWALD_ALPHA*r;
-        real exp2a = EXP(-(ralpha*ralpha));
+    real ralpha = EWALD_ALPHA*r;
+    real exp2a = EXP(-(ralpha*ralpha));
 #ifdef USE_DOUBLE_PRECISION
-        const real erfcAlphaR = erfc(ralpha);
+    const real erfcAlphaR = erfc(ralpha);
 #else
-        // This approximation for erfc is from Abramowitz and Stegun (1964) p. 299.  They cite the following as
-        // the original source: C. Hastings, Jr., Approximations for Digital Computers (1955).  It has a maximum
-        // error of 1.5e-7.
+    // This approximation for erfc is from Abramowitz and Stegun (1964) p. 299.  They cite the following as
+    // the original source: C. Hastings, Jr., Approximations for Digital Computers (1955).  It has a maximum
+    // error of 1.5e-7.
 
-        const real t = RECIP(1.0f+0.3275911f*ralpha);
-        const real erfcAlphaR = (0.254829592f+(-0.284496736f+(1.421413741f+(-1.453152027f+1.061405429f*t)*t)*t)*t)*t*exp2a;
+    const real t = RECIP(1.0f+0.3275911f*ralpha);
+    const real erfcAlphaR = (0.254829592f+(-0.284496736f+(1.421413741f+(-1.453152027f+1.061405429f*t)*t)*t)*t)*t*exp2a;
 #endif
-        real bn0 = erfcAlphaR*rI;
-        real alsq2 = 2*EWALD_ALPHA*EWALD_ALPHA;
-        real alsq2n = RECIP(SQRT_PI*EWALD_ALPHA);
-        alsq2n *= alsq2;
-        real bn1 = (bn0+alsq2n*exp2a)*rI2;
+    real bn0 = erfcAlphaR*rI;
+    const real alsq2 = 2*EWALD_ALPHA*EWALD_ALPHA;
+    real exp2aTerm = alsq2*RECIP(SQRT_PI*EWALD_ALPHA)*exp2a;
+    real bn1 = (bn0+exp2aTerm)*rI2;
 
-        alsq2n *= alsq2;
-        real bn2 = (3*bn1+alsq2n*exp2a)*rI2;
+    exp2aTerm *= alsq2;
+    real bn2 = (3*bn1+exp2aTerm)*rI2;
 
-        alsq2n *= alsq2;
-        real bn3 = (5*bn2+alsq2n*exp2a)*rI2;
+#ifdef EXTRAPOLATED_POLARIZATION
+    exp2aTerm *= alsq2;
+    real bn3 = (5*bn2+exp2aTerm)*rI2;
+#endif
 
-        // compute the error function scaled and unscaled terms
+    // compute the error function scaled and unscaled terms
 
-        real damp = atom1->damp*atom2->damp;
-        real ratio = (r/damp);
+    real invDamp = atom1->damp*atom2->damp;
+    real damp = 0;
+    real expdamp = 1;
+    if (invDamp != 0) {
+        real ratio = r*invDamp;
         ratio = ratio*ratio*ratio;
         float pgamma = atom1->thole < atom2->thole ? atom1->thole : atom2->thole;
-        damp = damp == 0 ? 0 : -pgamma*ratio;
-        real expdamp = EXP(damp);
-        real dsc3 = 1 - expdamp;
-        real dsc5 = 1 - expdamp*(1-damp);
-        real dsc7 = 1 - (1-damp+(0.6f*damp*damp))*expdamp;
-        real r3 = (r*r2);
-        real r5 = (r3*r2);
-        real r7 = (r5*r2);
-        real rr3 = (1-dsc3)/r3;
-        real rr5 = 3*(1-dsc5)/r5;
-        real rr7 = 15*(1-dsc7)/r7;
+        damp = -pgamma*ratio;
+        expdamp = EXP(damp);
+    }
+    real rI3 = rI*rI2;
+    real rI5 = rI3*rI2;
+    real rr3 = expdamp*rI3;
+    real rr5 = 3*expdamp*(1-damp)*rI5;
 
-        scale1 = rr3 - bn1;
-        scale2 = bn2 - rr5;
-        scale3 = bn3 - rr7;
-    }
-    else {
-        scale1 = 0;
-        scale2 = 0;
-        scale3 = 0;
-    }
+    real scale1 = rr3 - bn1;
+    real scale2 = bn2 - rr5;
+#ifdef EXTRAPOLATED_POLARIZATION
+    real rI7 = rI5*rI2;
+    real rr7 = 15*expdamp*(1-damp+(0.6f*damp*damp))*rI7;
+    real scale3 = bn3 - rr7;
+#endif
     real dDotDelta = scale2*dot(deltaR, atom2->inducedDipole);
     atom1->field += scale1*atom2->inducedDipole + dDotDelta*deltaR;
     dDotDelta = scale2*dot(deltaR, atom2->inducedDipolePolar);
@@ -260,21 +259,24 @@ DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* a
 #elif defined USE_GK
 DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* atom2, real3 deltaR, bool isSelfInteraction) {
     real r2 = dot(deltaR, deltaR);
-    real r = SQRT(r2);
+    real rr3 = 0;
+    real rr5 = 0;
     if (!isSelfInteraction) {
-        real rI = RECIP(r);
+        real rI = RSQRT(r2);
+        real r = r2*rI;
         real r2I = rI*rI;
-        real rr3 = -rI*r2I;
-        real rr5 = -3*rr3*r2I;
+        rr3 = -rI*r2I;
+        rr5 = -3*rr3*r2I;
 
-        real dampProd = atom1->damp*atom2->damp;
-        real ratio = (dampProd != 0 ? r/dampProd : 1);
-        float pGamma = (atom1->thole > atom2->thole ? atom2->thole: atom1->thole);
-        real damp = ratio*ratio*ratio*pGamma;
-        real dampExp = (dampProd != 0 ? EXP(-damp) : 0); 
-
-        rr3 *= 1-dampExp;
-        rr5 *= 1-(1+damp)*dampExp;
+        real invDampProd = atom1->damp*atom2->damp;
+        if (invDampProd != 0) {
+            real ratio = r*invDampProd;
+            float pGamma = (atom1->thole > atom2->thole ? atom2->thole : atom1->thole);
+            real damp = ratio*ratio*ratio*pGamma;
+            real dampExp = EXP(-damp);
+            rr3 *= 1-dampExp;
+            rr5 *= 1-(1+damp)*dampExp;
+        }
 
         real dDotDelta = rr5*dot(deltaR, atom2->inducedDipole);
         atom1->field += rr3*atom2->inducedDipole + dDotDelta*deltaR;
@@ -284,53 +286,55 @@ DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* a
         atom2->field += rr3*atom1->inducedDipole + dDotDelta*deltaR;
         dDotDelta = rr5*dot(deltaR, atom1->inducedDipolePolar);
         atom2->fieldPolar += rr3*atom1->inducedDipolePolar + dDotDelta*deltaR;
-        dDotDelta = rr5*dot(deltaR, atom2->inducedDipoleS);
-        atom1->fieldS += rr3*atom2->inducedDipoleS + dDotDelta*deltaR;
-        dDotDelta = rr5*dot(deltaR, atom2->inducedDipolePolarS);
-        atom1->fieldPolarS += rr3*atom2->inducedDipolePolarS + dDotDelta*deltaR;
-        dDotDelta = rr5*dot(deltaR, atom1->inducedDipoleS);
-        atom2->fieldS += rr3*atom1->inducedDipoleS + dDotDelta*deltaR;
-        dDotDelta = rr5*dot(deltaR, atom1->inducedDipolePolarS);
-        atom2->fieldPolarS += rr3*atom1->inducedDipolePolarS + dDotDelta*deltaR;
     }
 
     real rb2 = atom1->bornRadius*atom2->bornRadius;
-    real expterm = EXP(-r2/(GK_C*rb2));
-    real expc = expterm/GK_C; 
-    real gf2 = RECIP(r2+rb2*expterm);
-    real gf = SQRT(gf2);
+    real invGkC = RECIP((real) GK_C);
+    real expterm = EXP(-r2*invGkC*RECIP(rb2));
+    real expc = expterm*invGkC;
+    real gf = RSQRT(r2+rb2*expterm);
+    real gf2 = gf*gf;
     real gf3 = gf2*gf;
     real gf5 = gf3*gf2;
-    real a10 = -gf3;
-    real expc1 = 1 - expc;
-    real a11 = expc1 * 3 * gf5;
-    real3 gux = GK_FD*make_real3(a10+deltaR.x*deltaR.x*a11, deltaR.x*deltaR.y*a11, deltaR.x*deltaR.z*a11);
-    real3 guy = make_real3(gux.y, GK_FD*(a10+deltaR.y*deltaR.y*a11), GK_FD*deltaR.y*deltaR.z*a11);
-    real3 guz = make_real3(gux.z, guy.z, GK_FD*(a10+deltaR.z*deltaR.z*a11));
- 
-    atom1->fieldS += atom2->inducedDipoleS.x*gux+atom2->inducedDipoleS.y*guy+atom2->inducedDipoleS.z*guz;
-    atom2->fieldS += atom1->inducedDipoleS.x*gux+atom1->inducedDipoleS.y*guy+atom1->inducedDipoleS.z*guz;
-    atom1->fieldPolarS += atom2->inducedDipolePolarS.x*gux+atom2->inducedDipolePolarS.y*guy+atom2->inducedDipolePolarS.z*guz;
-    atom2->fieldPolarS += atom1->inducedDipolePolarS.x*gux+atom1->inducedDipolePolarS.y*guy+atom1->inducedDipolePolarS.z*guz;
+    real a10 = -GK_FD*gf3;
+    real a11 = GK_FD*(1 - expc)*3*gf5;
+
+    real s3 = rr3 + a10;
+    real s5 = rr5 + a11;
+    real dDotDelta = s5*dot(deltaR, atom2->inducedDipoleS);
+    atom1->fieldS += s3*atom2->inducedDipoleS + dDotDelta*deltaR;
+    dDotDelta = s5*dot(deltaR, atom2->inducedDipolePolarS);
+    atom1->fieldPolarS += s3*atom2->inducedDipolePolarS + dDotDelta*deltaR;
+    dDotDelta = s5*dot(deltaR, atom1->inducedDipoleS);
+    atom2->fieldS += s3*atom1->inducedDipoleS + dDotDelta*deltaR;
+    dDotDelta = s5*dot(deltaR, atom1->inducedDipolePolarS);
+    atom2->fieldPolarS += s3*atom1->inducedDipolePolarS + dDotDelta*deltaR;
 }
 #else
 DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* atom2, real3 deltaR, bool isSelfInteraction) {
     if (isSelfInteraction)
         return;
-    real rI = RSQRT(dot(deltaR, deltaR));
-    real r = RECIP(rI);
+    real r2 = dot(deltaR, deltaR);
+    real rI = RSQRT(r2);
+    real r = r2*rI;
     real r2I = rI*rI;
     real rr3 = -rI*r2I;
     real rr5 = -3*rr3*r2I;
+#ifdef EXTRAPOLATED_POLARIZATION
     real rr7 = 5*rr5*r2I;
-    real dampProd = atom1->damp*atom2->damp;
-    real ratio = (dampProd != 0 ? r/dampProd : 1);
-    float pGamma = (atom2->thole > atom1->thole ? atom1->thole: atom2->thole);
-    real damp = ratio*ratio*ratio*pGamma;
-    real dampExp = (dampProd != 0 ? EXP(-damp) : 0); 
-    rr3 *= 1 - dampExp;
-    rr5 *= 1 - (1+damp)*dampExp;
-    rr7 *= 1 - (1+damp+(0.6f*damp*damp))*dampExp;
+#endif
+    real invDampProd = atom1->damp*atom2->damp;
+    if (invDampProd != 0) {
+        real ratio = r*invDampProd;
+        float pGamma = (atom2->thole > atom1->thole ? atom1->thole : atom2->thole);
+        real damp = ratio*ratio*ratio*pGamma;
+        real dampExp = EXP(-damp);
+        rr3 *= 1 - dampExp;
+        rr5 *= 1 - (1+damp)*dampExp;
+#ifdef EXTRAPOLATED_POLARIZATION
+        rr7 *= 1 - (1+damp+(0.6f*damp*damp))*dampExp;
+#endif
+    }
     real dDotDelta = rr5*dot(deltaR, atom2->inducedDipole);
     atom1->field += rr3*atom2->inducedDipole + dDotDelta*deltaR;
     dDotDelta = rr5*dot(deltaR, atom2->inducedDipolePolar);
@@ -381,6 +385,40 @@ DEVICE void computeOneInteraction(PRIVATE AtomData* atom1, LOCAL_ARG AtomData* a
 }
 #endif
 
+#if defined(__CUDACC__) && !defined(USE_HIP) && !defined(EXTRAPOLATED_POLARIZATION)
+#define USE_WARP_SHUFFLE
+inline DEVICE real shflReal(real val, int srcLane) {
+#ifdef USE_DOUBLE_PRECISION
+    int lo = __shfl_sync(0xffffffff, __double2loint(val), srcLane);
+    int hi = __shfl_sync(0xffffffff, __double2hiint(val), srcLane);
+    return __hiloint2double(hi, lo);
+#else
+    return __shfl_sync(0xffffffff, val, srcLane);
+#endif
+}
+
+inline DEVICE real3 shflReal3(real3 v, int srcLane) {
+    return make_real3(shflReal(v.x, srcLane), shflReal(v.y, srcLane), shflReal(v.z, srcLane));
+}
+
+inline DEVICE void shflAtomData(PRIVATE AtomData* d, int srcLane) {
+    d->pos = shflReal3(d->pos, srcLane);
+    d->field = shflReal3(d->field, srcLane);
+    d->fieldPolar = shflReal3(d->fieldPolar, srcLane);
+    d->inducedDipole = shflReal3(d->inducedDipole, srcLane);
+    d->inducedDipolePolar = shflReal3(d->inducedDipolePolar, srcLane);
+#ifdef USE_GK
+    d->fieldS = shflReal3(d->fieldS, srcLane);
+    d->fieldPolarS = shflReal3(d->fieldPolarS, srcLane);
+    d->inducedDipoleS = shflReal3(d->inducedDipoleS, srcLane);
+    d->inducedDipolePolarS = shflReal3(d->inducedDipolePolarS, srcLane);
+    d->bornRadius = shflReal(d->bornRadius, srcLane);
+#endif
+    d->thole = __shfl_sync(0xffffffff, d->thole, srcLane);
+    d->damp = shflReal(d->damp, srcLane);
+}
+#endif
+
 /**
  * Compute the mutual induced field.
  */
@@ -405,7 +443,9 @@ KERNEL void computeInducedField(
     const unsigned int warp = (GLOBAL_ID)/TILE_SIZE;
     const unsigned int tgx = LOCAL_ID & (TILE_SIZE-1);
     const unsigned int tbx = LOCAL_ID - tgx;
+#ifndef USE_WARP_SHUFFLE
     LOCAL AtomData localData[THREAD_BLOCK_SIZE];
+#endif
 
     // First loop: process tiles that contain exclusions.
     
@@ -422,6 +462,52 @@ KERNEL void computeInducedField(
         AtomData data = loadAtomData(atom1, posq, inducedDipole, inducedDipolePolar, dampingAndThole);
 #endif
         zeroAtomData(&data);
+#ifdef USE_WARP_SHUFFLE
+        const int srcLane = (tgx + 1) & (TILE_SIZE - 1);
+        if (x == y) {
+            // This tile is on the diagonal.
+
+            AtomData atom2Data = data;
+            int atom2 = atom1;
+            for (unsigned int j = 0; j < TILE_SIZE; j++) {
+                real3 delta = atom2Data.pos-data.pos;
+#ifdef USE_PERIODIC
+                APPLY_PERIODIC_TO_DELTA(delta)
+#endif
+                if (atom1 < NUM_ATOMS && atom2 < NUM_ATOMS)
+                    computeOneInteraction(&data, &atom2Data, delta, atom1 == atom2);
+                shflAtomData(&atom2Data, srcLane);
+                atom2 = __shfl_sync(0xffffffff, atom2, srcLane);
+            }
+            unsigned int offset = x*TILE_SIZE + tgx;
+            SAVE_ATOM_DATA(offset, data)
+        }
+        else {
+            // This is an off-diagonal tile.
+
+            int atom2 = y*TILE_SIZE+tgx;
+#ifdef USE_GK
+            AtomData atom2Data = loadAtomData(atom2, posq, inducedDipole, inducedDipolePolar, dampingAndThole, inducedDipoleS, inducedDipolePolarS, bornRadii);
+#else
+            AtomData atom2Data = loadAtomData(atom2, posq, inducedDipole, inducedDipolePolar, dampingAndThole);
+#endif
+            zeroAtomData(&atom2Data);
+            for (unsigned int j = 0; j < TILE_SIZE; j++) {
+                real3 delta = atom2Data.pos-data.pos;
+#ifdef USE_PERIODIC
+                APPLY_PERIODIC_TO_DELTA(delta)
+#endif
+                if (atom1 < NUM_ATOMS && atom2 < NUM_ATOMS)
+                    computeOneInteraction(&data, &atom2Data, delta, false);
+                shflAtomData(&atom2Data, srcLane);
+                atom2 = __shfl_sync(0xffffffff, atom2, srcLane);
+            }
+            unsigned int offset = x*TILE_SIZE + tgx;
+            SAVE_ATOM_DATA(offset, data)
+            offset = y*TILE_SIZE + tgx;
+            SAVE_ATOM_DATA(offset, atom2Data)
+        }
+#else
         if (x == y) {
             // This tile is on the diagonal.
 
@@ -479,6 +565,7 @@ KERNEL void computeInducedField(
             offset = y*TILE_SIZE + tgx;
             SAVE_ATOM_DATA(offset, localData[LOCAL_ID])
         }
+#endif
     }
 
     // Second loop: tiles without exclusions, either from the neighbor list (with cutoff) or just enumerating all
@@ -497,9 +584,13 @@ KERNEL void computeInducedField(
 #endif
     int skipBase = 0;
     int currentSkipIndex = tbx;
+#ifndef USE_WARP_SHUFFLE
     LOCAL int atomIndices[THREAD_BLOCK_SIZE];
+#endif
+#ifndef USE_CUTOFF
     LOCAL volatile int skipTiles[THREAD_BLOCK_SIZE];
     skipTiles[LOCAL_ID] = -1;
+#endif
     
     while (pos < end) {
         bool includeTile = true;
@@ -552,6 +643,35 @@ KERNEL void computeInducedField(
 #else
             unsigned int j = y*TILE_SIZE + tgx;
 #endif
+#ifdef USE_WARP_SHUFFLE
+            int atom2 = j;
+#ifdef USE_GK
+            AtomData atom2Data = loadAtomData(j, posq, inducedDipole, inducedDipolePolar, dampingAndThole, inducedDipoleS, inducedDipolePolarS, bornRadii);
+#else
+            AtomData atom2Data = loadAtomData(j, posq, inducedDipole, inducedDipolePolar, dampingAndThole);
+#endif
+            zeroAtomData(&atom2Data);
+            const int srcLane = (tgx + 1) & (TILE_SIZE - 1);
+
+            // Compute the full set of interactions in this tile.
+
+            for (unsigned int iter = 0; iter < TILE_SIZE; iter++) {
+                real3 delta = atom2Data.pos-data.pos;
+#ifdef USE_PERIODIC
+                APPLY_PERIODIC_TO_DELTA(delta)
+#endif
+                if (atom1 < NUM_ATOMS && atom2 < NUM_ATOMS)
+                    computeOneInteraction(&data, &atom2Data, delta, false);
+                shflAtomData(&atom2Data, srcLane);
+                atom2 = __shfl_sync(0xffffffff, atom2, srcLane);
+            }
+
+            // Write results.
+
+            unsigned int offset = x*TILE_SIZE + tgx;
+            SAVE_ATOM_DATA(offset, data)
+            SAVE_ATOM_DATA(atom2, atom2Data)
+#else
             atomIndices[LOCAL_ID] = j;
 #ifdef USE_GK
             localData[LOCAL_ID] = loadAtomData(j, posq, inducedDipole, inducedDipolePolar, dampingAndThole, inducedDipoleS, inducedDipolePolarS, bornRadii);
@@ -586,6 +706,7 @@ KERNEL void computeInducedField(
             offset = y*TILE_SIZE + tgx;
 #endif
             SAVE_ATOM_DATA(offset, localData[LOCAL_ID])
+#endif
         }
         pos++;
     }
