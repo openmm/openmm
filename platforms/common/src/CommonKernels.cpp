@@ -2203,14 +2203,15 @@ void CommonCalcGayBerneForceKernel::initialize(const System& system, const GayBe
 
     ContextSelector selector(cc);
     int numParticles = force.getNumParticles();
+    int elementSize = (cc.getUseDoublePrecision() ? sizeof(double) : sizeof(float));
     sigParams.initialize<mm_float4>(cc, cc.getPaddedNumAtoms(), "sigParams");
     epsParams.initialize<mm_float2>(cc, cc.getPaddedNumAtoms(), "epsParams");
     scale.initialize<mm_float4>(cc, cc.getPaddedNumAtoms(), "scale");
     axisParticleIndices.initialize<mm_int2>(cc, cc.getPaddedNumAtoms(), "axisParticleIndices");
     sortedParticles.initialize<int>(cc, cc.getPaddedNumAtoms(), "sortedParticles");
-    aMatrix.initialize<float>(cc, 9*cc.getPaddedNumAtoms(), "aMatrix");
-    bMatrix.initialize<float>(cc, 9*cc.getPaddedNumAtoms(), "bMatrix");
-    gMatrix.initialize<float>(cc, 9*cc.getPaddedNumAtoms(), "gMatrix");
+    aMatrix.initialize(cc, 9*cc.getPaddedNumAtoms(), elementSize, "aMatrix");
+    bMatrix.initialize(cc, 9*cc.getPaddedNumAtoms(), elementSize, "bMatrix");
+    gMatrix.initialize(cc, 9*cc.getPaddedNumAtoms(), elementSize, "gMatrix");
     vector<mm_float4> sigParamsVector(cc.getPaddedNumAtoms(), mm_float4(0, 0, 0, 0));
     vector<mm_float2> epsParamsVector(cc.getPaddedNumAtoms(), mm_float2(0, 0));
     vector<mm_float4> scaleVector(cc.getPaddedNumAtoms(), mm_float4(0, 0, 0, 0));
@@ -2262,7 +2263,6 @@ void CommonCalcGayBerneForceKernel::initialize(const System& system, const GayBe
     // Create data structures used for the neighbor list.
 
     int numAtomBlocks = (numRealParticles+31)/32;
-    int elementSize = (cc.getUseDoublePrecision() ? sizeof(double) : sizeof(float));
     blockCenter.initialize(cc, numAtomBlocks, 4*elementSize, "blockCenter");
     blockBoundingBox.initialize(cc, numAtomBlocks, 4*elementSize, "blockBoundingBox");
     sortedPos.initialize(cc, numRealParticles, 4*elementSize, "sortedPos");
@@ -2401,8 +2401,11 @@ double CommonCalcGayBerneForceKernel::execute(ContextImpl& context, bool include
             maxNeighborBlocks = (int) ceil((*count)*1.1);
             neighbors.resize(maxNeighborBlocks*32);
             neighborIndex.resize(maxNeighborBlocks);
+            cc.clearBuffer(neighborBlockCount);
+            neighborsKernel->setArg(1, maxNeighborBlocks);
             neighborsKernel->setArg(10, neighbors);
             neighborsKernel->setArg(11, neighborIndex);
+            forceKernel->setArg(16, maxNeighborBlocks);
             forceKernel->setArg(17, neighbors);
             forceKernel->setArg(18, neighborIndex);
         }
