@@ -589,9 +589,12 @@ class SwigInputBuilder:
                         if units is not None:
                             if isConstructors:
                                 argName = 'args[%s]' % i
+                                textInside += '''
+    if len(args) > {i} and unit.is_quantity({argName}):
+        {argName} = {argName}.value_in_unit({units})'''.format(i=i, argName=argName, units=units)
                             else:
                                 argName = getText('declname', paramList[i])
-                            textInside += '''
+                                textInside += '''
     if unit.is_quantity({argName}):
         {argName} = {argName}.value_in_unit({units})'''.format(argName=argName, units=units)
 
