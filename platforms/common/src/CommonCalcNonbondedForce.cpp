@@ -111,6 +111,19 @@ private:
     vector<int> particleOffset, exceptionOffset;
 };
 
+class CommonCalcNonbondedForceKernel::ReorderListener : public ComputeContext::ReorderListener {
+public:
+    ReorderListener(CommonCalcNonbondedForceKernel& owner) : owner(owner) {
+    }
+    void execute() {
+        // Loading a checkpoint may have overwritten the charges stored in posq.
+
+        owner.recomputeParams = true;
+    }
+private:
+    CommonCalcNonbondedForceKernel& owner;
+};
+
 class CommonCalcNonbondedForceKernel::PmeIO : public CalcPmeReciprocalForceKernel::IO {
 public:
     PmeIO(ComputeContext& cc, ComputeKernel addForcesKernel) : cc(cc), addForcesKernel(addForcesKernel) {
@@ -692,6 +705,8 @@ void CommonCalcNonbondedForceKernel::commonInitialize(const System& system, cons
     chargeBuffer.initialize(cc, cc.getNumThreadBlocks(), cc.getUseDoublePrecision() ? sizeof(double) : sizeof(float), "chargeBuffer");
     cc.clearBuffer(chargeBuffer);
     recomputeParams = true;
+    if (hasOffsets && usePosqCharges)
+        cc.addReorderListener(new ReorderListener(*this));
 
     // Initialize the kernel for updating parameters.
 
@@ -883,7 +898,10 @@ double CommonCalcNonbondedForceKernel::execute(ContextImpl& context, bool includ
         double volume = a[0]*b[1]*c[2];
         energy = (double) ewaldSelfEnergy - totalCharge*totalCharge/(8*EPSILON0*volume*alpha*alpha);
     }
-    if (recomputeParams || hasOffsets) {
+
+    // When there are parameter offsets, the kernel also computes the Ewald self energy.
+
+    if (recomputeParams || (hasOffsets && includeEnergy && includeReciprocal)) {
         computeParamsKernel->setArg(1, (int) (includeEnergy && includeReciprocal));
         computeParamsKernel->execute(cc.getNumAtoms());
         if (exclusionParams.isInitialized())

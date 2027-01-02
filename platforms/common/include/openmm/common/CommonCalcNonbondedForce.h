@@ -114,6 +114,7 @@ private:
     class ForceInfo;
     class PmeIO;
     class PmePostComputation;
+    class ReorderListener;
     class SyncQueuePreComputation;
     class SyncQueuePostComputation;
     ComputeContext& cc;
