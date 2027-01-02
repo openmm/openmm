@@ -39,6 +39,7 @@
 #include "sfmt/SFMT.h"
 #include <iostream>
 #include <vector>
+#include <set>
 #include <cmath>
 
 using namespace OpenMM;
@@ -330,6 +331,68 @@ void testManyNeighbors() {
         ASSERT_EQUAL_VEC(state1.getForces()[i], state2.getForces()[i], 1e-3);
 }
 
+void testExclusions(GayBerneForce::NonbondedMethod method) {
+    // Exclude pairs that are not next to each other in the list of particles, including ones that are
+    // beyond the cutoff, and add them in an order that is not sorted.  The particles are isotropic, so
+    // the interaction is an ordinary Lennard-Jones potential and we can compute the expected energy directly.
+
+    int gridSize = 4;
+    double spacing = 0.5;
+    double boxSize = gridSize*spacing;
+    double cutoff = 0.7;
+    double sigma = 0.2, epsilon = 0.5;
+    int numParticles = gridSize*gridSize*gridSize;
+    GayBerneForce* force = new GayBerneForce();
+    force->setNonbondedMethod(method);
+    force->setCutoffDistance(cutoff);
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(boxSize, 0, 0), Vec3(0, boxSize, 0), Vec3(0, 0, boxSize));
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        force->addParticle(sigma, epsilon, -1, -1, sigma, sigma, sigma, 1.0, 1.0, 1.0);
+    }
+    set<pair<int, int> > excluded;
+    for (int i = 0; i < numParticles; i += 3)
+        for (int offset : {40, 2, 17, 7})
+            if (i+offset < numParticles) {
+                force->addException(i+offset, i, sigma, 0.0);
+                excluded.insert(make_pair(min(i, i+offset), max(i, i+offset)));
+            }
+    vector<Vec3> positions;
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(0, sfmt);
+    for (int i = 0; i < gridSize; i++)
+        for (int j = 0; j < gridSize; j++)
+            for (int k = 0; k < gridSize; k++)
+                positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
+    system.addForce(force);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    State state = context.getState(State::Energy);
+
+    // Compute the expected energy directly as a sum of Lennard-Jones interactions.
+
+    bool periodic = (method == GayBerneForce::CutoffPeriodic);
+    bool useCutoff = (method != GayBerneForce::NoCutoff);
+    double expectedEnergy = 0.0;
+    for (int i = 0; i < numParticles; i++)
+        for (int j = i+1; j < numParticles; j++) {
+            if (excluded.find(make_pair(i, j)) != excluded.end())
+                continue;
+            Vec3 delta = positions[i]-positions[j];
+            if (periodic)
+                for (int c = 0; c < 3; c++)
+                    delta[c] -= floor(delta[c]/boxSize+0.5)*boxSize;
+            double r = sqrt(delta.dot(delta));
+            if (useCutoff && r >= cutoff)
+                continue;
+            double sor6 = pow(sigma/r, 6.0);
+            expectedEnergy += 4*epsilon*(sor6*sor6 - sor6);
+        }
+    ASSERT_EQUAL_TOL(expectedEnergy, state.getPotentialEnergy(), 1e-3);
+}
+
 void testLargeSystemTriclinic() {
     // Particles are ordered on a grid, so blocks of consecutive particles are long in some directions and
     // short in others.  For a triclinic box, the nearest periodic copy of a block's center is then not
@@ -396,6 +459,9 @@ int main(int argc, char* argv[]) {
         testForcesMatchEnergy();
         testExceptions();
         testManyNeighbors();
+        testExclusions(GayBerneForce::NoCutoff);
+        testExclusions(GayBerneForce::CutoffNonPeriodic);
+        testExclusions(GayBerneForce::CutoffPeriodic);
         testLargeSystemTriclinic();
         runPlatformTests();
     }

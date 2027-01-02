@@ -2498,7 +2498,7 @@ void CommonCalcGayBerneForceKernel::sortAtoms() {
         exceptionParticles.upload(exceptionParticlesVec);
     }
 
-    // Rebuild the list of exclusions.
+    // Rebuild the list of exclusions.  The kernels require the exclusions for each atom to be sorted.
 
     vector<vector<int> > excludedAtoms(numRealParticles);
     for (int i = 0; i < excludedPairs.size(); i++) {
@@ -2506,6 +2506,8 @@ void CommonCalcGayBerneForceKernel::sortAtoms() {
         int second = inverseOrder[max(excludedPairs[i].first, excludedPairs[i].second)];
         excludedAtoms[first].push_back(second);
     }
+    for (vector<int>& atoms : excludedAtoms)
+        sort(atoms.begin(), atoms.end());
     int index = 0;
     vector<int> exclusionVec(exclusions.getSize());
     vector<int> startIndexVec(exclusionStartIndex.getSize());
