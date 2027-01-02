@@ -13,7 +13,7 @@
 #----------------------------------------------------
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_AMOEBA_PLUGIN_SOURCE_SUBDIRS . openmmapi serialization)
 
 # Collect up information about the version of the OpenMM library we're building

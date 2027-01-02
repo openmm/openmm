@@ -13,7 +13,7 @@
 #----------------------------------------------------
 
 # The source is organized into subdirectories, but we handle them all from
-# this CMakeLists file rather than letting CMake visit them as SUBDIRS.
+# this CMakeLists file rather than letting CMake visit them as ADD_SUBDIRECTORY.
 SET(OPENMM_SOURCE_SUBDIRS .)
 
 
@@ -88,5 +88,5 @@ IF(OPENMM_BUILD_STATIC_LIB)
 ENDIF(OPENMM_BUILD_STATIC_LIB)
 
 IF(BUILD_TESTING)
-    SUBDIRS(tests)
+    ADD_SUBDIRECTORY(tests)
 ENDIF(BUILD_TESTING)
