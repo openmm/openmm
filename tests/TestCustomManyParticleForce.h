@@ -605,6 +605,62 @@ void testLargeSystem() {
         ASSERT_EQUAL_VEC(state1.getForces()[i], state2.getForces()[i], 1e-4);
 }
 
+void testLargeSystemTriclinic() {
+    // Particles are ordered on a grid, so blocks of consecutive particles are long in some directions and
+    // short in others.  For a triclinic box, the nearest periodic copy of a block's center is then not
+    // always the copy that contains the nearest particles.  The potential is a simple two-particle
+    // interaction, so the energy can be computed directly.
+
+    int gridSize = 8;
+    double spacing = 0.3;
+    double boxSize = gridSize*spacing;
+    double cutoff = 0.45;
+    double C = 1.0, sigma = 0.2;
+    int layers = 1;
+    int numParticles = layers*gridSize*gridSize;
+    Vec3 a(boxSize, 0, 0), b(0.35*boxSize, boxSize, 0), c(0.27*boxSize, -0.42*boxSize, boxSize);
+    CustomManyParticleForce* force = new CustomManyParticleForce(2, "C*(sigma/distance(p1,p2))^6");
+    force->addGlobalParameter("C", C);
+    force->addGlobalParameter("sigma", sigma);
+    force->setNonbondedMethod(CustomManyParticleForce::CutoffPeriodic);
+    force->setCutoffDistance(cutoff);
+    vector<double> params;
+    vector<Vec3> positions;
+    System system;
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        force->addParticle(params);
+    }
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(0, sfmt);
+    for (int i = 0; i < layers; i++)
+        for (int j = 0; j < gridSize; j++)
+            for (int k = 0; k < gridSize; k++)
+                positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
+    system.setDefaultPeriodicBoxVectors(a, b, c);
+    system.addForce(force);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    State state = context.getState(State::Energy);
+
+    // Sum the expected energy over pairs within the cutoff.
+
+    double expectedEnergy = 0;
+    double cutoff2 = cutoff*cutoff;
+    for (int i = 0; i < numParticles; i++)
+        for (int j = i+1; j < numParticles; j++) {
+            Vec3 d = positions[i]-positions[j];
+            d -= c*floor(d[2]/c[2]+0.5);
+            d -= b*floor(d[1]/b[1]+0.5);
+            d -= a*floor(d[0]/a[0]+0.5);
+            double r2 = d.dot(d);
+            if (r2 < cutoff2)
+                expectedEnergy += C*pow(sigma*sigma/r2, 3.0);
+        }
+    ASSERT_EQUAL_TOL(expectedEnergy, state.getPotentialEnergy(), 1e-3);
+}
+
 void testCentralParticleModeNoCutoff() {
     CustomManyParticleForce* force = new CustomManyParticleForce(3,
         "L*eps*(cos(theta1)+1/3)^2*exp(sigma*gamma/(r12-a*sigma))*exp(sigma*gamma/(r13-a*sigma));"
@@ -736,6 +792,7 @@ int main(int argc, char* argv[]) {
         testTabulatedFunctions();
         testTypeFilters();
         testLargeSystem();
+        testLargeSystemTriclinic();
         testCentralParticleModeNoCutoff();
         testCentralParticleModeCutoff();
         testCentralParticleModeLargeSystem();

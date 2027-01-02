@@ -138,7 +138,15 @@ KERNEL void findNeighbors(int numAtoms, int maxNeighborBlocks, real4 periodicBox
             blockDelta.x = max((real) 0, fabs(blockDelta.x)-blockSize.x);
             blockDelta.y = max((real) 0, fabs(blockDelta.y)-blockSize.y);
             blockDelta.z = max((real) 0, fabs(blockDelta.z)-blockSize.z);
-            if (blockDelta.x*blockDelta.x+blockDelta.y*blockDelta.y+blockDelta.z*blockDelta.z >= CUTOFF_SQUARED)
+            bool includeBlock = (blockDelta.x*blockDelta.x+blockDelta.y*blockDelta.y+blockDelta.z*blockDelta.z < CUTOFF_SQUARED);
+#ifdef TRICLINIC
+            // The calculation to find the nearest periodic copy is only guaranteed to work if the nearest copy is less than half a box width away.
+            // If there's any possibility we might have missed it, do a detailed check.
+
+            if (0.5f*periodicBoxSize.z-blockSize.z < CUTOFF || 0.5f*periodicBoxSize.y-blockSize.y < CUTOFF)
+                includeBlock = true;
+#endif
+            if (!includeBlock)
                 continue;
             
             // Loop over atoms within this block.

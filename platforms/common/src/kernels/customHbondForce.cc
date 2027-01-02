@@ -130,7 +130,15 @@ KERNEL void computeHbondForces(
         blockDelta.x = max((real) 0, fabs(blockDelta.x)-donorSize.x-acceptorSize.x);
         blockDelta.y = max((real) 0, fabs(blockDelta.y)-donorSize.y-acceptorSize.y);
         blockDelta.z = max((real) 0, fabs(blockDelta.z)-donorSize.z-acceptorSize.z);
-        if (blockDelta.x*blockDelta.x+blockDelta.y*blockDelta.y+blockDelta.z*blockDelta.z >= CUTOFF_SQUARED)
+        bool includeTile = (blockDelta.x*blockDelta.x+blockDelta.y*blockDelta.y+blockDelta.z*blockDelta.z < CUTOFF_SQUARED);
+#ifdef TRICLINIC
+        // The calculation to find the nearest periodic copy is only guaranteed to work if the nearest copy is less than half a box width away.
+        // If there's any possibility we might have missed it, do a detailed check.
+
+        if (0.5f*periodicBoxSize.z-donorSize.z-acceptorSize.z < CUTOFF || 0.5f*periodicBoxSize.y-donorSize.y-acceptorSize.y < CUTOFF)
+            includeTile = true;
+#endif
+        if (!includeTile)
             continue;
 #endif
 

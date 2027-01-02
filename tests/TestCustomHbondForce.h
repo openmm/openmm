@@ -358,6 +358,62 @@ void testLargeSystem(CustomHbondForce::NonbondedMethod method) {
     ASSERT_EQUAL_TOL(expectedEnergy, state.getPotentialEnergy(), 1e-5);
 }
 
+void testLargeSystemTriclinic() {
+    // Particles are ordered on a grid, so blocks of consecutive particles are long in some directions and
+    // short in others.  For a triclinic box, the nearest periodic copy of a block's center is then not
+    // always the copy that contains the nearest particles.
+
+    int gridSize = 10;
+    double spacing = 0.3;
+    double boxSize = gridSize*spacing;
+    // Bounding boxes are used only when the number of donor-acceptor block pairs exceeds the
+    // device's thread block count.  Keep 500 donors and 500 acceptors for 16*16 block pairs.
+    int numParticles = gridSize*gridSize*gridSize;
+    double cutoff = 0.81;
+    Vec3 a(boxSize, 0, 0), b(0.35*boxSize, boxSize, 0), c(0.27*boxSize, -0.42*boxSize, boxSize);
+    CustomHbondForce* force = new CustomHbondForce("(distance(d1,a1)-1)^2");
+    force->setNonbondedMethod(CustomHbondForce::CutoffPeriodic);
+    force->setCutoffDistance(cutoff);
+    vector<Vec3> positions;
+    System system;
+    for (int i = 0; i < numParticles; i++) {
+        system.addParticle(1.0);
+        if (i%2 == 0)
+            force->addDonor(i, -1, -1);
+        else
+            force->addAcceptor(i, -1, -1);
+    }
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(0, sfmt);
+    for (int i = 0; i < gridSize; i++)
+        for (int j = 0; j < gridSize; j++)
+            for (int k = 0; k < gridSize; k++)
+                positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
+    system.setDefaultPeriodicBoxVectors(a, b, c);
+    system.addForce(force);
+    VerletIntegrator integrator(0.01);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    State state = context.getState(State::Energy | State::Forces);
+    double expectedEnergy = 0;
+    for (int i = 0; i < numParticles; i += 2) {
+        Vec3 expectedForce;
+        for (int j = 1; j < numParticles; j += 2) {
+            Vec3 d = positions[i]-positions[j];
+            d -= c*floor(d[2]/c[2]+0.5);
+            d -= b*floor(d[1]/b[1]+0.5);
+            d -= a*floor(d[0]/a[0]+0.5);
+            double r = sqrt(d.dot(d));
+            if (r < cutoff) {
+                expectedEnergy += (r-1)*(r-1);
+                expectedForce -= 2*(r-1)*d/r;
+            }
+        }
+        ASSERT_EQUAL_VEC(expectedForce, state.getForces()[i], 1e-4);
+    }
+    ASSERT_EQUAL_TOL(expectedEnergy, state.getPotentialEnergy(), 1e-5);
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -373,6 +429,7 @@ int main(int argc, char* argv[]) {
         testLargeSystem(CustomHbondForce::NoCutoff);
         testLargeSystem(CustomHbondForce::CutoffNonPeriodic);
         testLargeSystem(CustomHbondForce::CutoffPeriodic);
+        testLargeSystemTriclinic();
         runPlatformTests();
     }
     catch(const exception& e) {
