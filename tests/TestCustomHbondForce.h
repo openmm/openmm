@@ -366,6 +366,8 @@ void testLargeSystemTriclinic() {
     int gridSize = 10;
     double spacing = 0.3;
     double boxSize = gridSize*spacing;
+    // Bounding boxes are used only when the number of donor-acceptor block pairs exceeds the
+    // device's thread block count.  Keep 500 donors and 500 acceptors for 16*16 block pairs.
     int numParticles = gridSize*gridSize*gridSize;
     double cutoff = 0.81;
     Vec3 a(boxSize, 0, 0), b(0.35*boxSize, boxSize, 0), c(0.27*boxSize, -0.42*boxSize, boxSize);

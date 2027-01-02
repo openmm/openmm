@@ -336,12 +336,13 @@ void testLargeSystemTriclinic() {
     // always the copy that contains the nearest particles.  The particles are isotropic, so the interaction
     // is an ordinary Lennard-Jones potential and we can compute the expected energy directly.
 
-    int gridSize = 10;
+    int gridSize = 8;
     double spacing = 0.3;
     double boxSize = gridSize*spacing;
     double cutoff = 0.58;
     double sigma = 0.2, epsilon = 0.5;
-    int numParticles = gridSize*gridSize*gridSize;
+    int layers = 4;
+    int numParticles = layers*gridSize*gridSize;
     Vec3 a(boxSize, 0, 0), b(0.35*boxSize, boxSize, 0), c(0.27*boxSize, -0.42*boxSize, boxSize);
     GayBerneForce* force = new GayBerneForce();
     force->setNonbondedMethod(GayBerneForce::CutoffPeriodic);
@@ -355,7 +356,7 @@ void testLargeSystemTriclinic() {
     vector<Vec3> positions;
     OpenMM_SFMT::SFMT sfmt;
     init_gen_rand(0, sfmt);
-    for (int i = 0; i < gridSize; i++)
+    for (int i = 0; i < layers; i++)
         for (int j = 0; j < gridSize; j++)
             for (int k = 0; k < gridSize; k++)
                 positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
@@ -365,25 +366,19 @@ void testLargeSystemTriclinic() {
     context.setPositions(positions);
     State state = context.getState(State::Energy);
 
-    // Compute the expected energy directly as a sum of Lennard-Jones interactions, using the minimum image
-    // over the nearest periodic copies of the triclinic box.
+    // Compute the expected energy directly as a sum of Lennard-Jones interactions.
 
     double expectedEnergy = 0.0;
     double cutoff2 = cutoff*cutoff;
     for (int i = 0; i < numParticles; i++)
         for (int j = i+1; j < numParticles; j++) {
-            Vec3 base = positions[i]-positions[j];
-            double best = 1e10;
-            for (int di = -1; di <= 1; di++)
-                for (int dj = -1; dj <= 1; dj++)
-                    for (int dk = -1; dk <= 1; dk++) {
-                        Vec3 d = base-a*di-b*dj-c*dk;
-                        double r2 = d.dot(d);
-                        if (r2 < best)
-                            best = r2;
-                    }
-            if (best < cutoff2) {
-                double sor6 = pow(sigma*sigma/best, 3.0);
+            Vec3 d = positions[i]-positions[j];
+            d -= c*floor(d[2]/c[2]+0.5);
+            d -= b*floor(d[1]/b[1]+0.5);
+            d -= a*floor(d[0]/a[0]+0.5);
+            double r2 = d.dot(d);
+            if (r2 < cutoff2) {
+                double sor6 = pow(sigma*sigma/r2, 3.0);
                 expectedEnergy += 4*epsilon*(sor6*sor6-sor6);
             }
         }

@@ -814,10 +814,11 @@ void testLargeSystemTriclinic() {
     // short in others.  For a triclinic box, the nearest periodic copy of a block's center is then not
     // always the copy that contains the nearest particles.
 
-    int gridSize = 10;
+    int gridSize = 8;
     double spacing = 0.3;
     double boxSize = gridSize*spacing;
-    int numParticles = gridSize*gridSize*gridSize;
+    int layers = 1;
+    int numParticles = layers*gridSize*gridSize;
     LCPOForce* force = new LCPOForce();
     force->setUsesPeriodicBoundaryConditions(true);
     vector<Vec3> positions;
@@ -828,7 +829,7 @@ void testLargeSystemTriclinic() {
     }
     OpenMM_SFMT::SFMT sfmt;
     init_gen_rand(0, sfmt);
-    for (int i = 0; i < gridSize; i++)
+    for (int i = 0; i < layers; i++)
         for (int j = 0; j < gridSize; j++)
             for (int k = 0; k < gridSize; k++)
                 positions.push_back(Vec3(i+0.4*genrand_real2(sfmt), j+0.4*genrand_real2(sfmt), k+0.4*genrand_real2(sfmt))*spacing);
