@@ -6,6 +6,7 @@ from openmm import unit
 from random import random
 import os
 import struct
+import warnings
 
 
 def _read_dcd_header(file):
@@ -218,6 +219,70 @@ class TestDCDFile(unittest.TestCase):
         self.assertEqual(10, modelCount)
         self.assertEqual(20, currStep)
         os.remove(fname)
+
+    def testWarnIgnoredBoxVectorsOnNonPeriodicTopology(self):
+        """Test that passing periodic box vectors for a Topology without box dimensions emits a UserWarning."""
+        with tempfile.NamedTemporaryFile(suffix='.dcd', delete=False) as tf:
+            fname = tf.name
+        try:
+            top = app.Topology()
+            chain = top.addChain()
+            res = top.addResidue('ALA', chain)
+            top.addAtom('CA', app.Element.getBySymbol('C'), res)
+            box = (mm.Vec3(3, 0, 0), mm.Vec3(0, 3, 0), mm.Vec3(0, 0, 3)) * unit.nanometers
+            with open(fname, 'wb') as f:
+                dcd = app.DCDFile(f, top, 0.001)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter('always')
+                    dcd.writeModel([mm.Vec3(0, 0, 0)] * unit.nanometers, periodicBoxVectors=box)
+                    dcd.writeModel([mm.Vec3(0.1, 0, 0)] * unit.nanometers, periodicBoxVectors=box)
+                user_warnings = [w for w in caught if issubclass(w.category, UserWarning)]
+                self.assertEqual(1, len(user_warnings))
+                self.assertIn('no periodic box dimensions', str(user_warnings[0].message))
+            # Header boxFlag=0 means file size must match non-periodic frame stride (276 + 2 * 3 * 12)
+            self.assertEqual(276 + 2 * 36, os.stat(fname).st_size)
+        finally:
+            if os.path.exists(fname):
+                os.remove(fname)
+
+    def testAppendBoxFlagMismatchAndTruncatedFrame(self):
+        """Test that append=True rejects periodic boxFlag mismatches and truncated trailing frames."""
+        with tempfile.NamedTemporaryFile(suffix='.dcd', delete=False) as tf:
+            fname = tf.name
+        try:
+            top_pbc = app.Topology()
+            chain = top_pbc.addChain()
+            res = top_pbc.addResidue('ALA', chain)
+            top_pbc.addAtom('CA', app.Element.getBySymbol('C'), res)
+            top_pbc.addAtom('CB', app.Element.getBySymbol('C'), res)
+            top_pbc.setUnitCellDimensions(mm.Vec3(3, 3, 3) * unit.nanometers)
+
+            top_nopbc = app.Topology()
+            chain2 = top_nopbc.addChain()
+            res2 = top_nopbc.addResidue('ALA', chain2)
+            top_nopbc.addAtom('CA', app.Element.getBySymbol('C'), res2)
+            top_nopbc.addAtom('CB', app.Element.getBySymbol('C'), res2)
+
+            with open(fname, 'wb') as f:
+                dcd = app.DCDFile(f, top_pbc, 0.001)
+                dcd.writeModel([mm.Vec3(0, 0, 0), mm.Vec3(0.15, 0, 0)] * unit.nanometers)
+                dcd.writeModel([mm.Vec3(0.1, 0, 0), mm.Vec3(0.25, 0, 0)] * unit.nanometers)
+
+            # 1. Appending with mismatched boxFlag (non-periodic Topology onto periodic DCD) must raise ValueError
+            with open(fname, 'r+b') as f:
+                with self.assertRaises(ValueError):
+                    app.DCDFile(f, top_nopbc, 0.001, append=True)
+
+            # 2. Appending onto a DCD file with a truncated partial trailing frame must raise ValueError
+            full_size = os.stat(fname).st_size
+            with open(fname, 'r+b') as f:
+                f.truncate(full_size - 16)
+            with open(fname, 'r+b') as f:
+                with self.assertRaises(ValueError):
+                    app.DCDFile(f, top_pbc, 0.001, append=True)
+        finally:
+            if os.path.exists(fname):
+                os.remove(fname)
 
 
 if __name__ == '__main__':

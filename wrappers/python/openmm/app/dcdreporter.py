@@ -113,7 +113,8 @@ class DCDReporter(object):
         positions = state.getPositions(asNumpy=True)
         if self._atomSubset is not None:
             positions = [positions[i] for i in self._atomSubset]
-        self._dcd.writeModel(positions, periodicBoxVectors=state.getPeriodicBoxVectors())
+        boxVectors = state.getPeriodicBoxVectors() if simulation.system.usesPeriodicBoundaryConditions() else None
+        self._dcd.writeModel(positions, periodicBoxVectors=boxVectors)
 
     def __del__(self):
         self._out.close()
