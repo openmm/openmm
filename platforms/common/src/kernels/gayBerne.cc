@@ -148,7 +148,9 @@ KERNEL void findNeighbors(int numAtoms, int maxNeighborBlocks, real4 periodicBox
             for (int atom2 = first; atom2 < last; atom2++) {
                 // Skip over excluded interactions.
 
-                if (nextExclusion < lastExclusion && exclusions[nextExclusion] >= atom2) {
+                while (nextExclusion < lastExclusion && exclusions[nextExclusion] < atom2)
+                    nextExclusion++; // This exclusion was in a block that was skipped.
+                if (nextExclusion < lastExclusion && exclusions[nextExclusion] == atom2) {
                     nextExclusion++;
                     continue;
                 }
