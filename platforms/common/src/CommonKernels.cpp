@@ -2747,11 +2747,33 @@ void CommonCalcCustomCVForceKernel::copyState(ContextImpl& context, ContextImpl&
         listener1->execute();
         listener2->execute();
     }
-    cc2.reorderAtoms();
-    copyStateKernel->execute(numAtoms);
+    // Set the box vectors before copying the positions.  setPeriodicBoxVectors() unwraps any
+    // particle that has been wrapped into a different periodic box, so it has to run while the
+    // inner context's positions and cell offsets still describe each other.
+
     Vec3 a, b, c;
     context.getPeriodicBoxVectors(a, b, c);
     innerContext.setPeriodicBoxVectors(a, b, c);
+    cc2.reorderAtoms();
+
+    // Copy the record of which periodic box each particle has been wrapped into.  The kernel
+    // below replaces the inner context's positions with this context's, so its cell offsets
+    // have to be replaced as well: they are what getPositions() and setPeriodicBoxVectors()
+    // use to undo the wrapping, and offsets left over from the inner context's own reordering
+    // displace particles by whole box vectors.
+
+    const vector<int>& order = cc.getAtomIndex();
+    const vector<int>& innerOrder = cc2.getAtomIndex();
+    vector<int> innerInverse(cc2.getPaddedNumAtoms(), 0);
+    for (int i = 0; i < numAtoms; i++)
+        innerInverse[innerOrder[i]] = i;
+    vector<mm_int4> innerOffsets(cc2.getPaddedNumAtoms(), mm_int4(0, 0, 0, 0));
+    const vector<mm_int4>& offsets = cc.getPosCellOffsets();
+    for (int i = 0; i < numAtoms; i++)
+        innerOffsets[innerInverse[order[i]]] = offsets[i];
+    cc2.setPosCellOffsets(innerOffsets);
+
+    copyStateKernel->execute(numAtoms);
     innerContext.setTime(context.getTime());
     map<string, double> innerParameters = innerContext.getParameters();
     for (auto& param : innerParameters)

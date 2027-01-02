@@ -41,6 +41,7 @@
 #include "openmm/VerletIntegrator.h"
 #include "sfmt/SFMT.h"
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
@@ -266,6 +267,159 @@ void testMolecules() {
     }
 }
 
+// Build the System used by testTranslationInvariance(), either with the nonbonded force
+// added directly or with it as the one collective variable of a CustomCVForce.  Everything
+// else about the two Systems is identical.
+
+void buildTranslationInvarianceSystem(System& system, vector<Vec3>& positions, bool insideCV) {
+    const int numSide = 8;
+    const double boxEdge = 2.5;
+    const double spacing = boxEdge/numSide;
+    system.setDefaultPeriodicBoxVectors(Vec3(boxEdge, 0, 0), Vec3(0, boxEdge, 0), Vec3(0, 0, boxEdge));
+
+    // A Coulomb interaction that is continuous at the cutoff, so that a particle crossing the
+    // cutoff cannot be mistaken for a loss of translation invariance.
+
+    CustomNonbondedForce* nb = new CustomNonbondedForce("138.935456*q1*q2*(1/r-1/0.9)");
+    nb->addPerParticleParameter("q");
+    nb->setNonbondedMethod(CustomNonbondedForce::CutoffPeriodic);
+    nb->setCutoffDistance(0.9);
+
+    // Alternating charges on a lattice, displaced so the configuration has none of the
+    // lattice's symmetries.  The displacements are deterministic, so the size of the error
+    // this test looks for is the same on every run.
+
+    vector<double> params(1);
+    for (int i = 0; i < numSide; i++)
+        for (int j = 0; j < numSide; j++)
+            for (int k = 0; k < numSide; k++) {
+                int index = positions.size();
+                params[0] = (index%2 == 0 ? 1.0 : -1.0);
+                nb->addParticle(params);
+                system.addParticle(1.0);
+                positions.push_back(Vec3((i+0.5+0.2*sin(1.0*index))*spacing,
+                                         (j+0.5+0.2*sin(2.0*index+1.0))*spacing,
+                                         (k+0.5+0.2*sin(3.0*index+2.0))*spacing));
+            }
+    if (insideCV) {
+        CustomCVForce* cv = new CustomCVForce("nb");
+        cv->addCollectiveVariable("nb", nb);
+        system.addForce(cv);
+    }
+    else
+        system.addForce(nb);
+}
+
+void testTranslationInvariance() {
+    // Translating every particle of a periodic system by a whole number of box vectors maps
+    // the system onto itself, so the potential energy must not change.  All of a
+    // CustomCVForce's cutoff interactions are registered with its inner context, so a System
+    // whose only force is a CustomCVForce has none of its own.  ComputeContext::reorderAtoms()
+    // used to return early in that case, so the molecules were never wrapped back into the
+    // central box; the force kernels read positions from posq, which is float in single and
+    // mixed precision, so the energy moved as the system drifted from the origin.
+    //
+    // Adding the same force to the System directly is the control.  It must be invariant,
+    // which also checks that this test is right about what invariance means.
+
+    const double boxEdge = 2.5;
+    const vector<int> shifts = {0, 1, 10};
+    bool singlePrecision = false;
+    vector<double> energies[2];
+    for (int variant = 0; variant < 2; variant++) {
+        System system;
+        vector<Vec3> positions;
+        buildTranslationInvarianceSystem(system, positions, variant == 1);
+        int numParticles = positions.size();
+        for (int shift : shifts) {
+            vector<Vec3> shifted(numParticles);
+            for (int i = 0; i < numParticles; i++)
+                shifted[i] = positions[i]+Vec3(shift*boxEdge, shift*boxEdge, shift*boxEdge);
+
+            // A fresh Context for each shift: setPositions() wraps the molecules only when the
+            // context is due to reorder its atoms, which is once every 250 calls.
+
+            VerletIntegrator integrator(0.001);
+            Context context(system, integrator, platform);
+            context.setPositions(shifted);
+            energies[variant].push_back(context.getState(State::Energy).getPotentialEnergy());
+            try {
+                if (context.getPlatform().getPropertyValue(context, "Precision") == "single")
+                    singlePrecision = true;
+            }
+            catch (...) {
+                // This platform doesn't have adjustable precision.
+            }
+        }
+    }
+
+    // Both Systems compute the same energy from the same positions.  The tolerance is
+    // relative, because in single precision the two paths accumulate the nonbonded energy in
+    // float buffers and differ in the last digits.
+    //
+    // In single precision there is no posqCorrection either, so setPositions() rounds the
+    // translated coordinates to float before anything can wrap them and the lost bits cannot
+    // be recovered.  No System is translation invariant there, whether or not it uses a
+    // CustomCVForce, so the translations are only compared at higher precision.
+
+    ASSERT_EQUAL_TOL(energies[0][0], energies[1][0], 1e-6);
+    if (!singlePrecision)
+        for (int variant = 0; variant < 2; variant++)
+            for (int i = 1; i < shifts.size(); i++)
+                ASSERT(fabs(energies[variant][i]-energies[variant][0]) < 1e-3);
+}
+
+void testInnerContextPositions() {
+    // The inner context holds a copy of this context's positions, and getInnerContext() hands
+    // it to the caller, so the two must agree about where the particles are.
+    // CommonCalcCustomCVForceKernel::copyState() overwrote the inner context's posq from this
+    // context's without overwriting its record of which periodic box each particle had been
+    // wrapped into, so the positions the inner context reported, and the positions the next
+    // change of box vectors gave it, were displaced by whole box vectors.
+
+    const int numSide = 6;
+    const int numParticles = numSide*numSide*numSide;
+    const double boxEdge = 2.5;
+    const double spacing = boxEdge/numSide;
+    const int offsetBoxes = 3;
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(boxEdge, 0, 0), Vec3(0, boxEdge, 0), Vec3(0, 0, boxEdge));
+
+    // Zero energy, but enough to make each context wrap its molecules into the central box.
+
+    CustomNonbondedForce* pad = new CustomNonbondedForce("0");
+    pad->setNonbondedMethod(CustomNonbondedForce::CutoffPeriodic);
+    pad->setCutoffDistance(0.9);
+    system.addForce(pad);
+    CustomNonbondedForce* innerPad = new CustomNonbondedForce("0");
+    innerPad->setNonbondedMethod(CustomNonbondedForce::CutoffPeriodic);
+    innerPad->setCutoffDistance(0.9);
+    CustomCVForce* cv = new CustomCVForce("zero");
+    cv->addCollectiveVariable("zero", innerPad);
+    system.addForce(cv);
+    vector<Vec3> positions;
+    for (int i = 0; i < numSide; i++)
+        for (int j = 0; j < numSide; j++)
+            for (int k = 0; k < numSide; k++) {
+                system.addParticle(1.0);
+                pad->addParticle();
+                innerPad->addParticle();
+                positions.push_back(Vec3((i+0.5+offsetBoxes*numSide)*spacing,
+                                         (j+0.5+offsetBoxes*numSide)*spacing,
+                                         (k+0.5+offsetBoxes*numSide)*spacing));
+            }
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    context.getState(State::Energy);
+    vector<Vec3> outer = context.getState(State::Positions).getPositions();
+    vector<Vec3> inner = cv->getInnerContext(context).getState(State::Positions).getPositions();
+    for (int i = 0; i < numParticles; i++) {
+        ASSERT_EQUAL_VEC(positions[i], outer[i], 1e-5);
+        ASSERT_EQUAL_VEC(positions[i], inner[i], 1e-5);
+    }
+}
+
 void runPlatformTests();
 
 int main(int argc, char* argv[]) {
@@ -276,6 +430,8 @@ int main(int argc, char* argv[]) {
         testTabulatedFunction();
         testReordering();
         testMolecules();
+        testTranslationInvariance();
+        testInnerContextPositions();
         runPlatformTests();
     }
     catch(const exception& e) {
