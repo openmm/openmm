@@ -172,6 +172,9 @@ protected:
      */
     void calculateOneIxn(int atom1, int atom2, ThreadData& data, float* forces, double& totalEnergy, const fvec4& boxSize, const fvec4& invBoxSize);
 
+    /** Evaluate a pair whose displacement and squared distance are already known. */
+    void evaluatePair(int atom1, int atom2, ThreadData& data, float* forces, double& totalEnergy, fvec4 deltaR, float r2);
+
     /**
      * Calculate all the interactions for one block of atoms.
      * 
