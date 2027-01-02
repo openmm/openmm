@@ -44,8 +44,20 @@ using namespace std;
 const int ComputeContext::ThreadBlockSize = 64;
 const int ComputeContext::TileSize = 32;
 
+static bool checkSystemIsPeriodic(const System& system) {
+    // System::usesPeriodicBoundaryConditions() throws if no force uses periodic boundary
+    // conditions and some force does not implement the query.  Treat that as not periodic.
+    try {
+        return system.usesPeriodicBoundaryConditions();
+    }
+    catch (const OpenMMException&) {
+        return false;
+    }
+}
+
 ComputeContext::ComputeContext(const System& system) : system(system), time(0.0), stepCount(0), computeForceCount(0), stepsSinceReorder(99999),
-        forceNextReorder(false), atomsWereReordered(false), forcesValid(false), hasInitializedGlobals(false), hasAssignedPosqCharges(false) {
+        forceNextReorder(false), atomsWereReordered(false), forcesValid(false), hasInitializedGlobals(false), hasAssignedPosqCharges(false),
+        systemIsPeriodic(checkSystemIsPeriodic(system)) {
     workThread = new WorkThread();
 }
 
@@ -570,7 +582,10 @@ bool ComputeContext::invalidateMolecules(ComputeForceInfo* force, bool checkAtom
 }
 
 bool ComputeContext::invalidateMolecules(ComputeForceInfo* force, int firstParticle, int lastParticle, int firstParticleGroup, int lastParticleGroup) {
-    if (numAtoms == 0 || !getNonbondedUtilities().getUseCutoff())
+    // The condition here has to match the one in reorderAtoms(): if a change of parameters can
+    // make two molecules stop being identical, and this context reorders atoms, the list of
+    // identical molecules has to be rebuilt.
+    if (numAtoms == 0 || (!getNonbondedUtilities().getUseCutoff() && !systemIsPeriodic))
         return false;
     bool valid = true;
     int forceIndex = -1;
@@ -736,9 +751,19 @@ void ComputeContext::forceReorder() {
     forceNextReorder = true;
 }
 
+bool ComputeContext::getUsePeriodic() {
+    // A force registers a periodic cutoff interaction with NonbondedUtilities only if it
+    // computes one itself.  A System can still be periodic without any such force: when all
+    // of its nonbonded forces live in an inner context (CustomCVForce, ATMForce), or when its
+    // only forces are bonded ones that use the minimum image.  Those systems must still have
+    // their molecules wrapped back into the central box, because the force kernels read
+    // positions from posq, which is float in single and mixed precision.
+    return getNonbondedUtilities().getUsePeriodic() || systemIsPeriodic;
+}
+
 void ComputeContext::reorderAtoms() {
     atomsWereReordered = false;
-    if (numAtoms == 0 || !getNonbondedUtilities().getUseCutoff() || (stepsSinceReorder < 250 && !forceNextReorder)) {
+    if (numAtoms == 0 || (!getNonbondedUtilities().getUseCutoff() && !systemIsPeriodic) || (stepsSinceReorder < 250 && !forceNextReorder)) {
         stepsSinceReorder++;
         return;
     }
@@ -771,7 +796,7 @@ void ComputeContext::reorderAtomsImpl() {
     Vec3 periodicBoxX, periodicBoxY, periodicBoxZ;
     getPeriodicBoxVectors(periodicBoxX, periodicBoxY, periodicBoxZ);
     Vec3 invPeriodicBoxSize(1.0/periodicBoxX[0], 1.0/periodicBoxY[1], 1.0/periodicBoxZ[2]);
-    if (getNonbondedUtilities().getUsePeriodic()) {
+    if (getUsePeriodic()) {
         minx = miny = minz = 0.0;
         maxx = periodicBoxX[0];
         maxy = periodicBoxY[1];
@@ -820,7 +845,7 @@ void ComputeContext::reorderAtomsImpl() {
             if (molPos[i].x != molPos[i].x)
                 throw OpenMMException("Particle coordinate is NaN.  For more information, see https://github.com/openmm/openmm/wiki/Frequently-Asked-Questions#nan");
         }
-        if (getNonbondedUtilities().getUsePeriodic()) {
+        if (getUsePeriodic()) {
             // Move each molecule position into the same box.
 
             for (int i = 0; i < numMolecules; i++) {

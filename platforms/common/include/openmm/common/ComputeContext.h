@@ -312,6 +312,15 @@ public:
      */
     void reorderAtoms();
     /**
+     * Get whether the positions this context holds should be treated as periodic.  This is
+     * true if any force has registered a periodic interaction with the NonbondedUtilities,
+     * and also if the System reports that it uses periodic boundary conditions even though
+     * no force has done so.  The latter happens when the periodic forces belong to an inner
+     * context, as for CustomCVForce and ATMForce, and when a System's only forces are bonded
+     * ones that use the minimum image convention.
+     */
+    bool getUsePeriodic();
+    /**
      * Calling this method guarantees that the next call to reorderAtoms() will actually
      * perform reordering.
      */
@@ -684,6 +693,7 @@ protected:
     long long stepCount;
     bool useDoublePrecision, useMixedPrecision, boxIsTriclinic, hasAssignedPosqCharges;
     bool forceNextReorder, atomsWereReordered, forcesValid, hasInitializedGlobals;
+    bool systemIsPeriodic;
     ComputeQueue defaultQueue, currentQueue;
     ComputeKernel clearBufferKernel, clearTwoBuffersKernel, clearThreeBuffersKernel;
     ComputeKernel clearFourBuffersKernel, clearFiveBuffersKernel, clearSixBuffersKernel;
