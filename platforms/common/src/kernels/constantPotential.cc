@@ -332,7 +332,7 @@ KERNEL void evaluateDirectDerivatives(
         const real width1 = electrodeParams[sysElec[atom1] + 1].y;
         const int ii1 = sysToElec[atom1];
 
-        unsigned int j = interactingAtoms[pos * TILE_SIZE + tgx];
+        unsigned int j = interactingAtoms[(mm_ulong)pos * TILE_SIZE + tgx];
         atomIndices[LOCAL_ID] = j;
         if (j < PADDED_NUM_ATOMS) {
             const real4 posq2 = posq[j];
@@ -548,7 +548,7 @@ KERNEL void evaluateDirectDerivatives(
 
         // Load atom data for this tile.
         for (unsigned int tgx = 0; tgx < TILE_SIZE; tgx++) {
-            const unsigned int j = interactingAtoms[pos * TILE_SIZE + tgx];
+            const unsigned int j = interactingAtoms[(mm_ulong)pos * TILE_SIZE + tgx];
             atomIndices[tgx] = j;
             if (j < PADDED_NUM_ATOMS) {
                 const real4 posq2 = posq[j];

@@ -280,7 +280,7 @@ void OpenCLNonbondedUtilities::initialize(const System& system) {
             maxTiles = 1;
         int numAtoms = context.getNumAtoms();
         interactingTiles.initialize<cl_int>(context, maxTiles, "interactingTiles");
-        interactingAtoms.initialize<cl_int>(context, OpenCLContext::TileSize*maxTiles, "interactingAtoms");
+        interactingAtoms.initialize<cl_int>(context, OpenCLContext::TileSize*(size_t) maxTiles, "interactingAtoms");
         interactionCount.initialize<cl_uint>(context, 1, "interactionCount");
         int elementSize = (context.getUseDoublePrecision() ? sizeof(cl_double) : sizeof(cl_float));
         blockCenter.initialize(context, numAtomBlocks, 4*elementSize, "blockCenter");
